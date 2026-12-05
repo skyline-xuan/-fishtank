@@ -46,6 +46,9 @@ class BatteryMonitorService : Service() {
     private lateinit var atCommandReceiver: BroadcastReceiver
     private var activeDevice: BluetoothDevice? = null
 
+    // 【修改点 1】：新增服务启动时的固定基准时间，防止时间戳频繁跳动
+    private val serviceStartTime = System.currentTimeMillis()
+
     private val disconnectRunnable = Runnable {
         try {
             if (!isBluetoothConnected()) {
@@ -300,6 +303,7 @@ class BatteryMonitorService : Service() {
         }
     }
 
+
     private fun loadFromDisk() {
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         currentDeviceName = prefs.getString("KEY_DEVICE_NAME", "") ?: ""
@@ -314,6 +318,10 @@ class BatteryMonitorService : Service() {
             .setContentText("正在后台运行...")
             .setOngoing(true)
             .setCategory(Notification.CATEGORY_SERVICE)
+            // 【修改点 2】：固定时间且关闭显示
+            .setWhen(serviceStartTime)
+            .setShowWhen(false)
+
         startForeground(NOTIFICATION_ID, builder.build())
     }
 
@@ -335,6 +343,9 @@ class BatteryMonitorService : Service() {
                 .setColor(Color.parseColor("#D0FFFF"))
                 .setCategory(Notification.CATEGORY_STATUS)
                 .setOnlyAlertOnce(true)
+                // 【修改点 3】：固定时间且关闭显示
+                .setWhen(serviceStartTime)
+                .setShowWhen(false)
 
             try {
                 val setPromotedMethod = builder::class.java.getMethod("setRequestPromotedOngoing", Boolean::class.javaPrimitiveType)
