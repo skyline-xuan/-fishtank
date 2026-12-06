@@ -1,107 +1,126 @@
-# FishTank
+# FishTank（电子鱼缸 / skyline）
 
-`FishTank` 是一个基于 Android 原生技术栈实现的小工具应用，核心目标是把蓝牙耳机电量和便签内容以常驻通知与桌面小组件的形式固定下来，减少反复下拉通知栏或打开 App 的次数。
+一个使用 **100% 纯 Kotlin + Jetpack Compose** 编写的原生 Android 小工具应用，融合 **Liquid Glass（液态玻璃）** 视觉风格与 **Android 16+ / 三星 One UI 实况通知（Live Updates / 实时窗）** 能力，将蓝牙耳机电量与置顶便签直接固定在状态栏胶囊和桌面小组件中，减少反复下拉通知栏或切回 App 的打扰。
 
-从当前代码来看，这个项目更像一个个人效率工具实验场，而不是通用成品：它同时尝试了耳机电量监听、三星风格胶囊通知、Compose 管理页，以及 Glance 小组件。
+## 核心功能
 
-## 现在有什么
+### 1. 蓝牙耳机电量实时监控
+- 支持监听系统蓝牙连接/断开广播、电池电量变化广播，以及 `BluetoothHeadset` 厂商事件（如 `+IPHONEACCEV`）与反射电量兜底读取。
+- 前台服务常驻运行，自动将耳机连接状态、设备名称与电量实时同步到状态栏实况胶囊、应用主页和桌面小组件。
+- 支持 **断开连接防抖延迟**（3 秒 / 5 秒 / 10 秒可调），耳机瞬断重连时保留胶囊，避免频繁闪烁。
 
-- 蓝牙耳机电量监控
-  - 监听蓝牙连接、断开和电量变化广播
-  - 通过前台服务维持常驻通知
-  - 将设备名和电量同步到应用界面与小组件
-- 胶囊便签
-  - 支持输入一段短便签并通过通知长期展示
-  - 便签内容会持久化到 `SharedPreferences`
-  - 针对三星风格的胶囊/Promoted Ongoing 展示做了兼容尝试
-- 桌面小组件
-  - `NoteWidget`：显示耳机状态和便签内容
-  - `FishTankWidget`：显示一张鱼图标，偏展示用途
-- Compose 管理页
-  - `MonitorPage`：查看耳机设备名、电量、启动服务、停止服务、强制刷新
-  - `NotePage`：编辑便签、发送通知、清空内容
+### 2. 胶囊便签
+- 随时输入简短提醒并固定在状态栏实时窗胶囊与桌面小组件中，支持长内容自动截断适配状态栏胶囊宽度。
+- 便签内容持久化保存，一键发送或红色按钮清空内容并关闭常驻通知。
+- 针对软键盘弹出做了 `adjustResize` 与动态底部间距适配，输入时不遮挡内容与操作按钮。
+
+### 3. 实况通知自定义配色（设置页）
+- **蓝牙电量胶囊** 与 **胶囊便签** 支持独立自定义颜色。
+- 内置 8 款常用预设色，并提供状态栏迷你胶囊实时预览（自动按背景亮度切换深/浅文字）。
+- 支持自定义调色弹窗：提供 **R / G / B 滑块**、**`#RRGGBB` 十六进制色值输入** 与一键 **恢复默认**，修改后对正在运行的实况通知实时生效。
+
+### 4. Liquid Glass 液态玻璃界面与动效
+- 基于原生 Compose 光学玻璃库 [`io.github.kyant0:backdrop`](https://github.com/Kyant0/AndroidLiquidGlass) 打造通透折射玻璃质感。
+- 悬浮式液态水滴底部导航栏（监控 / 便签 / 设置），支持点击与阻尼拖拽切换，搭配预热 `HorizontalPager` 与柔和 S 曲线页面切换动效。
+- 支持浅色 / 深色 / 跟随系统主题模式，以及「流动水光背景」节能开关。
+
+### 5. Jetpack Glance 桌面小组件
+- `NoteWidget`：在桌面同步展示蓝牙耳机电量与胶囊便签内容。
+- `FishTankWidget`：轻量桌面鱼缸装饰小组件。
+- 支持在设置页一键手动刷新全部桌面小组件。
+
+---
 
 ## 技术栈
 
-- Kotlin
-- Android SDK 36
-- Jetpack Compose + Material 3
-- Glance App Widget
-- Foreground Service
-- BroadcastReceiver
-- SharedPreferences
+| 模块 | 技术选型 |
+| :--- | :--- |
+| 开发语言 | Kotlin `2.2.10`（全项目纯 Kotlin 代码 + Kotlin DSL 构建脚本） |
+| UI 框架 | Jetpack Compose (BOM `2025.10.00`) + Material 3 |
+| 液态玻璃渲染 | `io.github.kyant0:backdrop` `1.0.6`（基于 Android GPU `RuntimeShader` / AGSL） |
+| 实况通知兼容 | `androidx.core:core-ktx` `1.17.0`（原生 `setRequestPromotedOngoing` / `setShortCriticalText`） |
+| 桌面小组件 | Jetpack Glance `1.1.0` (`glance-appwidget` + `glance-material3`) |
+| 架构与状态 | Repository + `StateFlow` + `ViewModel` + `SharedPreferences` |
+| 后台能力 | `ForegroundService` (`connectedDevice` / `specialUse`) + `BroadcastReceiver` |
+| 构建环境 | Android Gradle Plugin `9.1.0` / `compileSdk 36` / `targetSdk 36` / `minSdk 26` |
+
+---
 
 ## 项目结构
 
 ```text
--fishtank/
-|- app/
-|  |- src/main/java/com/example/fishtank/
-|  |  |- data/
-|  |  |  `- EarbudState.kt              # Service 与 UI 共享状态
-|  |  |- receiver/
-|  |  |  |- BluetoothReceiver.kt        # 蓝牙广播入口
-|  |  |  `- FishTankReceiver.kt         # FishTankWidget 的 Receiver
-|  |  |- service/
-|  |  |  |- BatteryMonitorService.kt    # 耳机电量监控前台服务
-|  |  |  `- NoteService.kt              # 便签通知服务
-|  |  |- ui/
-|  |  |  |- MainActivity.kt             # Compose 入口页
-|  |  |  `- theme/                      # 主题与配色
-|  |  |- util/
-|  |  |  `- NotificationExtensions.kt   # 胶囊通知相关扩展
-|  |  `- widget/
-|  |     |- FishTankWidget.kt           # 鱼图小组件
-|  |     `- NoteWidget.kt               # 便签 + 电量小组件
-|  `- src/main/res/
-|     `- xml/                           # App Widget 配置
-|- gradle/
-|- build.gradle.kts
-`- app/build.gradle.kts
+fishtank/
+├── app/
+│   ├── build.gradle.kts
+│   └── src/
+│       ├── main/
+│       │   ├── AndroidManifest.xml
+│       │   ├── java/com/example/fishtank/
+│       │   │   ├── bluetooth/
+│       │   │   │   └── BluetoothUtils.kt             # 蓝牙连接状态、电量与厂商事件解析
+│       │   │   ├── data/
+│       │   │   │   ├── EarbudState.kt                # 耳机状态数据模型
+│       │   │   │   └── FishTankRepository.kt         # 状态流、设置项与自定义颜色持久化
+│       │   │   ├── notification/
+│       │   │   │   └── LiveCapsuleNotifications.kt   # One UI / Android 16+ 实况胶囊通知构建
+│       │   │   ├── receiver/
+│       │   │   │   ├── BluetoothReceiver.kt          # 蓝牙广播接收入口
+│       │   │   │   └── FishTankReceiver.kt           # 鱼缸小组件广播接收器
+│       │   │   ├── service/
+│       │   │   │   ├── BatteryMonitorService.kt      # 蓝牙电量监控前台服务与防抖处理
+│       │   │   │   └── NoteService.kt                # 胶囊便签前台服务
+│       │   │   ├── ui/
+│       │   │   │   ├── MainActivity.kt               # 主入口、Pager 与液态玻璃底栏
+│       │   │   │   ├── MainViewModel.kt              # 页面状态与设置项交互逻辑
+│       │   │   │   ├── components/
+│       │   │   │   │   ├── DampedDragAnimation.kt    # 水滴阻尼弹簧与拖拽交互动画
+│       │   │   │   │   └── LiquidGlassComponents.kt  # 液态玻璃卡片、底栏、水光背景与按钮
+│       │   │   │   ├── screens/
+│       │   │   │   │   ├── MonitorScreen.kt          # 监控页（电量玻璃球与服务控制）
+│       │   │   │   │   ├── NoteScreen.kt             # 胶囊便签编辑页
+│       │   │   │   │   └── SettingsScreen.kt         # 设置页（主题、防抖、配色与权限入口）
+│       │   │   │   └── theme/                        # 颜色、排版与主题配置
+│       │   │   └── widget/
+│       │   │       ├── FishTankWidget.kt             # 鱼缸桌面小组件
+│       │   │       ├── NoteWidget.kt                 # 电量与便签桌面小组件
+│       │   │       └── WidgetUpdater.kt              # Glance 小组件统一刷新工具
+│       │   └── res/                                  # 图标资源与小组件 XML 配置
+│       └── test/java/com/example/fishtank/
+│           └── FishTankLogicTest.kt                  # 蓝牙电量、文本截断与色值解析单元测试
+├── gradle/
+│   └── libs.versions.toml
+├── build.gradle.kts
+└── settings.gradle.kts
 ```
 
-## 运行方式
+---
 
-1. 使用 Android Studio 打开项目。
-2. 等待 Gradle 同步完成。
-3. 连接一台 Android 设备或启动模拟器。
-4. 运行 `app` 模块。
-5. 首次启动后授予通知权限，以及 Android 12+ 上的蓝牙连接权限。
+## 三星 One UI 实况通知使用说明
 
-## 权限与系统依赖
+在 Android 16+ / 三星 One UI 9 设备上获得完整的状态栏「实时窗」胶囊体验，建议完成以下配置：
 
-项目当前声明并使用了这些关键权限：
+1. 安装应用后，在首页或 **设置 → 实况通知与权限** 中授予 **通知权限** 和 **附近设备（蓝牙）权限**。
+2. 如系统未默认放行第三方应用的实时通知，可在手机 **系统设置 → 开发者选项** 中开启 **「适用于所有应用的实时通知」**，并在 **实况通知（实时窗）设置** 中允许本应用。
+3. 在应用详情的 **电池** 选项中设为 **「不受限制」**，避免后台电量监控服务被系统回收。
 
-- `POST_NOTIFICATIONS`
-- `FOREGROUND_SERVICE`
-- `FOREGROUND_SERVICE_CONNECTED_DEVICE`
-- `BLUETOOTH_CONNECT`
-- `BLUETOOTH_SCAN`
-- `BLUETOOTH`
-- `BLUETOOTH_ADMIN`
+---
 
-其中耳机电量能力高度依赖系统 ROM 与蓝牙设备本身：
+## 构建与测试
 
-- 标准 Android 设备上能否收到稳定的电量广播并不完全一致
-- 某些耳机需要通过 `BluetoothHeadset` 的厂商事件或反射接口获取电量
-- 三星风格胶囊展示带有明显的厂商特性，不保证在所有设备上表现一致
+```bash
+# 运行单元测试
+./gradlew :app:testDebugUnitTest
 
-## 当前实现特点
+# 构建 Debug APK
+./gradlew :app:assembleDebug
+```
 
-- 电量状态会写入 `SharedPreferences("FishTankPrefs")`
-- UI 与服务通过 `EarbudState` 的 `StateFlow` 同步
-- `BatteryMonitorService` 在连接耳机后会尝试读取系统电量与厂商事件
-- `NoteService` 会把便签内容同步到通知栏和 `NoteWidget`
-- 小组件更新依赖 `GlanceAppWidget.updateAll()`
+> 说明：为兼容已有安装包覆盖升级与桌面小组件数据保留，当前 `applicationId` 保持为 `com.example.myapplication2`，代码包名与命名空间已统一为 `com.example.fishtank`。
 
-## 适合继续优化的方向
+---
 
-- 统一包名、应用名和 Gradle 工程名
-- 补充 README 截图与使用演示
-- 梳理通知文案与中文编码
-- 明确区分“耳机电量组件”和“鱼图展示组件”的定位
-- 增加更多设备兼容性测试
+## 权限说明
 
-## 备注
-
-当前仓库更适合被理解为一个正在迭代中的 Android 工具项目。它已经具备完整的功能骨架，但仍有一些实验性实现和待打磨细节，尤其是在通知兼容、文案整理和设备适配方面。
+- `POST_NOTIFICATIONS` / `POST_PROMOTED_NOTIFICATIONS`：展示常驻通知与 Android 16+ 实况胶囊通知
+- `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_CONNECTED_DEVICE` / `FOREGROUND_SERVICE_SPECIAL_USE`：维持蓝牙电量监控与便签前台服务
+- `BLUETOOTH_CONNECT`（及 Android 11 以下兼容权限 `BLUETOOTH`、`BLUETOOTH_ADMIN`）：读取已连接蓝牙耳机名称与实时电量
