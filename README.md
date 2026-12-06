@@ -1,5 +1,9 @@
 # FishTank（电子鱼缸 / skyline）
 
+![Kotlin](https://img.shields.io/badge/Kotlin-100%25-7F52FF?logo=kotlin&logoColor=white)
+![Android](https://img.shields.io/badge/Android-8.0%2B%20%7C%20One%20UI%209-3DDC84?logo=android&logoColor=white)
+![Built with Google Antigravity](https://img.shields.io/badge/Built%20with-Google%20Antigravity%20(Gemini)-4285F4?logo=googlegemini&logoColor=white)
+
 一个使用 **100% 纯 Kotlin + Jetpack Compose** 编写的原生 Android 小工具应用，融合 **Liquid Glass（液态玻璃）** 视觉风格与 **Android 16+ / 三星 One UI 实况通知（Live Updates / 实时窗）** 能力，将蓝牙耳机电量与置顶便签直接固定在状态栏胶囊和桌面小组件中，减少反复下拉通知栏或切回 App 的打扰。
 
 ## 核心功能
@@ -124,3 +128,10 @@ fishtank/
 - `POST_NOTIFICATIONS` / `POST_PROMOTED_NOTIFICATIONS`：展示常驻通知与 Android 16+ 实况胶囊通知
 - `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_CONNECTED_DEVICE` / `FOREGROUND_SERVICE_SPECIAL_USE`：维持蓝牙电量监控与便签前台服务
 - `BLUETOOTH_CONNECT`（及 Android 11 以下兼容权限 `BLUETOOTH`、`BLUETOOTH_ADMIN`）：读取已连接蓝牙耳机名称与实时电量
+
+---
+
+## 致谢
+
+- **AI 协作开发**：本项目由 [Google Antigravity](https://github.com/google-antigravity)（基于 Google Gemini）辅助完成架构重构、One UI 9 实况通知适配、液态玻璃界面与功能迭代。
+- **液态玻璃视觉灵感与组件**：感谢 [`Kyant0/AndroidLiquidGlass`](https://github.com/Kyant0/AndroidLiquidGlass)（`backdrop`）以及 `FlClash`（`prism_ui`）提供的液态玻璃交互与动效参考。
