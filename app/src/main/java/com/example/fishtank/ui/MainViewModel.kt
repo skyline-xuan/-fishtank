@@ -1,16 +1,29 @@
 package com.example.fishtank.ui
 
+import android.Manifest
 import android.app.Application
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import com.example.fishtank.bluetooth.BluetoothUtils
+import com.example.fishtank.data.AppSettings
 import com.example.fishtank.data.EarbudState
 import com.example.fishtank.data.FishTankRepository
+import com.example.fishtank.data.ThemeMode
 import com.example.fishtank.notification.LiveCapsuleNotifications
 import com.example.fishtank.service.BatteryMonitorService
 import com.example.fishtank.service.NoteService
+import com.example.fishtank.widget.WidgetUpdater
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+
+data class PermissionSummary(
+    val notificationGranted: Boolean = true,
+    val bluetoothGranted: Boolean = true,
+    val promotedNotificationsAllowed: Boolean = true
+)
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -19,9 +32,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val earbudState: StateFlow<EarbudState> = FishTankRepository.earbudState
     val noteContent: StateFlow<String> = FishTankRepository.noteContent
     val promotedHintDismissed: StateFlow<Boolean> = FishTankRepository.promotedHintDismissed
+    val appSettings: StateFlow<AppSettings> = FishTankRepository.appSettings
 
-    private val _canPostPromotedNotifications = MutableStateFlow(true)
-    val canPostPromotedNotifications: StateFlow<Boolean> = _canPostPromotedNotifications.asStateFlow()
+    private val _permissionSummary = MutableStateFlow(PermissionSummary())
+    val permissionSummary: StateFlow<PermissionSummary> = _permissionSummary.asStateFlow()
 
     init {
         FishTankRepository.ensureInitialized(appContext)
@@ -29,10 +43,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun refreshSystemStatus() {
-        _canPostPromotedNotifications.value =
-            LiveCapsuleNotifications.canPostPromotedNotifications(appContext)
+        val notifGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(
+                appContext,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+        val btGranted = BluetoothUtils.hasBluetoothConnectPermission(appContext)
+        val promotedAllowed = LiveCapsuleNotifications.canPostPromotedNotifications(appContext)
 
-        if (BluetoothUtils.hasBluetoothConnectPermission(appContext) &&
+        _permissionSummary.value = PermissionSummary(
+            notificationGranted = notifGranted,
+            bluetoothGranted = btGranted,
+            promotedNotificationsAllowed = promotedAllowed
+        )
+
+        if (btGranted &&
             !BluetoothUtils.isAudioBluetoothConnected(appContext) &&
             !BatteryMonitorService.isRunning
         ) {
@@ -97,5 +125,32 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun dismissPromotedHint() {
         FishTankRepository.dismissPromotedHint(appContext)
+    }
+
+    fun setThemeMode(mode: ThemeMode) {
+        FishTankRepository.setThemeMode(appContext, mode)
+    }
+
+    fun setAmbientMotionEnabled(enabled: Boolean) {
+        FishTankRepository.setAmbientMotionEnabled(appContext, enabled)
+    }
+
+    fun setDisconnectDelaySeconds(seconds: Int) {
+        FishTankRepository.setDisconnectDelaySeconds(appContext, seconds)
+    }
+
+    fun setBatteryCapsuleColor(colorInt: Int) {
+        FishTankRepository.setBatteryCapsuleColor(appContext, colorInt)
+        BatteryMonitorService.refreshStyleIfRunning(appContext)
+    }
+
+    fun setNoteCapsuleColor(colorInt: Int) {
+        FishTankRepository.setNoteCapsuleColor(appContext, colorInt)
+        NoteService.refreshStyleIfRunning(appContext)
+    }
+
+    fun refreshWidgets(): String {
+        WidgetUpdater.requestUpdate(appContext)
+        return "已触发桌面小组件刷新"
     }
 }

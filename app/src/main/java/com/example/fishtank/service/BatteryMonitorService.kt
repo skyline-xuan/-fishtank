@@ -85,7 +85,8 @@ class BatteryMonitorService : Service() {
 
                 BluetoothDevice.ACTION_ACL_DISCONNECTED -> {
                     handler.removeCallbacks(disconnectRunnable)
-                    handler.postDelayed(disconnectRunnable, DISCONNECT_GRACE_MS)
+                    val delayMs = FishTankRepository.readDisconnectDelayMillis(this@BatteryMonitorService)
+                    handler.postDelayed(disconnectRunnable, delayMs)
                 }
 
                 BluetoothUtils.ACTION_BATTERY_LEVEL_CHANGED -> {
@@ -373,6 +374,11 @@ class BatteryMonitorService : Service() {
                 action = ACTION_FORCE_REFRESH
             }
             return startForegroundSafely(context, intent)
+        }
+
+        fun refreshStyleIfRunning(context: Context) {
+            if (!isRunning) return
+            start(context)
         }
 
         fun stop(context: Context) {

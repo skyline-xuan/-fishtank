@@ -1,6 +1,7 @@
 package com.example.fishtank
 
 import com.example.fishtank.bluetooth.BluetoothUtils
+import com.example.fishtank.data.CapsuleColorDefaults
 import com.example.fishtank.data.EarbudState
 import com.example.fishtank.notification.LiveCapsuleNotifications
 import org.junit.Assert.assertEquals
@@ -61,5 +62,31 @@ class FishTankLogicTest {
         val connectedReady = EarbudState(isConnected = true, deviceName = "Galaxy Buds", batteryLevel = 85)
         assertTrue(connectedReady.hasBatteryLevel)
         assertEquals("Galaxy Buds", connectedReady.displayDeviceName)
+    }
+
+    @Test
+    fun capsuleColorDefaults_parsesValidHexColors() {
+        assertEquals(0xFF5DADE2.toInt(), CapsuleColorDefaults.parseHexColorOrNull("#5DADE2"))
+        assertEquals(0xFFFFD700.toInt(), CapsuleColorDefaults.parseHexColorOrNull("ffd700"))
+        assertEquals(0xFF00C7BE.toInt(), CapsuleColorDefaults.parseHexColorOrNull(" #00c7be "))
+        assertEquals(0xFF000000.toInt(), CapsuleColorDefaults.parseHexColorOrNull("000000"))
+    }
+
+    @Test
+    fun capsuleColorDefaults_rejectsInvalidHexColors() {
+        assertNull(CapsuleColorDefaults.parseHexColorOrNull(""))
+        assertNull(CapsuleColorDefaults.parseHexColorOrNull("#12345"))
+        assertNull(CapsuleColorDefaults.parseHexColorOrNull("#1234567"))
+        assertNull(CapsuleColorDefaults.parseHexColorOrNull("#GGGGGG"))
+        assertNull(CapsuleColorDefaults.parseHexColorOrNull("-12345"))
+        assertNull(CapsuleColorDefaults.parseHexColorOrNull("+12345"))
+    }
+
+    @Test
+    fun capsuleColorDefaults_formatsHexUppercaseWithHash() {
+        assertEquals("#5DADE2", CapsuleColorDefaults.formatHexColor(0xFF5DADE2.toInt()))
+        assertEquals("#FFD700", CapsuleColorDefaults.formatHexColor(0xFFFFD700.toInt()))
+        assertEquals("#000000", CapsuleColorDefaults.formatHexColor(0xFF000000.toInt()))
+        assertEquals("#0A0B0C", CapsuleColorDefaults.formatHexColor(0x000A0B0C))
     }
 }

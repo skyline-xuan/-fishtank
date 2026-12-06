@@ -35,7 +35,8 @@
         <activity
             android:name="com.example.fishtank.ui.MainActivity"
             android:exported="true"
-            android:theme="@style/Theme.MyApplication2">
+            android:theme="@style/Theme.MyApplication2"
+            android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

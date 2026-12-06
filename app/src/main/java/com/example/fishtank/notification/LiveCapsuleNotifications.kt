@@ -4,12 +4,12 @@ import android.app.Notification
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.graphics.Color
 import androidx.core.app.NotificationChannelCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.example.fishtank.R
 import com.example.fishtank.data.EarbudState
+import com.example.fishtank.data.FishTankRepository
 import com.example.fishtank.ui.MainActivity
 
 /**
@@ -89,6 +89,7 @@ object LiveCapsuleNotifications {
         val title = if (state.hasBatteryLevel) "${state.batteryLevel}%" else "已连接"
         val text = state.deviceName.ifBlank { "电子鱼缸" }
         val shortText = if (state.hasBatteryLevel) "${state.batteryLevel}%" else "已连"
+        val accentColor = FishTankRepository.readBatteryCapsuleColor(context)
 
         return NotificationCompat.Builder(context, BATTERY_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_headset)
@@ -97,7 +98,7 @@ object LiveCapsuleNotifications {
             .setContentTitle(title)
             .setContentText(text)
             .setShortCriticalText(shortText)
-            .setColor(Color.parseColor("#5DADE2"))
+            .setColor(accentColor)
             .setContentIntent(createMainPendingIntent(context, requestCode = 101))
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setOnlyAlertOnce(true)
@@ -113,6 +114,7 @@ object LiveCapsuleNotifications {
     ): Notification {
         ensureNoteChannel(context)
         val shortText = formatCapsuleShortText(content)
+        val accentColor = FishTankRepository.readNoteCapsuleColor(context)
 
         return NotificationCompat.Builder(context, NOTE_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_edit)
@@ -121,7 +123,7 @@ object LiveCapsuleNotifications {
             .setContentTitle("胶囊便签")
             .setContentText(content)
             .setShortCriticalText(shortText)
-            .setColor(Color.parseColor("#FFD700"))
+            .setColor(accentColor)
             .setContentIntent(createMainPendingIntent(context, requestCode = 102))
             .setStyle(NotificationCompat.BigTextStyle().bigText(content))
             .setOnlyAlertOnce(true)

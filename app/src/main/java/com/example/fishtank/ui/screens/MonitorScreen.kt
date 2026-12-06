@@ -1,10 +1,7 @@
 package com.example.fishtank.ui.screens
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,14 +20,10 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -38,10 +31,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.fishtank.R
 import com.example.fishtank.data.EarbudState
-import com.example.fishtank.ui.components.BigRoundButton
+import com.example.fishtank.ui.components.LiquidGlassActionButton
+import com.example.fishtank.ui.components.LiquidGlassButton
+import com.example.fishtank.ui.components.LiquidGlassSurface
+import com.example.fishtank.ui.components.PageHeader
+import com.example.fishtank.ui.components.UnifiedPageHorizontalPadding
+import com.kyant.backdrop.Backdrop
 
 @Composable
 fun MonitorScreen(
+    backdrop: Backdrop,
     earbudState: EarbudState,
     showPromotedHint: Boolean,
     onForceRefresh: () -> Unit,
@@ -50,45 +49,41 @@ fun MonitorScreen(
     onOpenNotificationSettings: () -> Unit,
     onDismissPromotedHint: () -> Unit
 ) {
-    val isDark = isSystemInDarkTheme()
-
     Column(
         modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding()
-            .padding(horizontal = 24.dp)
+            .padding(horizontal = UnifiedPageHorizontalPadding)
             .padding(top = 24.dp, bottom = 112.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(
-            text = "设备监控",
-            style = MaterialTheme.typography.headlineSmall,
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-        )
-
-        Text(
-            text = "点按中间圆环可强制刷新",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
-            modifier = Modifier.padding(top = 8.dp)
+        PageHeader(
+            title = "设备监控",
+            subtitle = "点按中间玻璃球可强制刷新电量"
         )
 
         if (showPromotedHint) {
-            Spacer(modifier = Modifier.height(12.dp))
-            Surface(
-                onClick = onOpenNotificationSettings,
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.error.copy(alpha = 0.12f)
+            Spacer(modifier = Modifier.height(14.dp))
+            LiquidGlassSurface(
+                backdrop = backdrop,
+                shape = RoundedCornerShape(18.dp),
+                refractionHeight = 10.dp,
+                refractionAmount = 18.dp,
+                tintOverride = MaterialTheme.colorScheme.error.copy(alpha = 0.14f),
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
-                    modifier = Modifier.padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onOpenNotificationSettings)
+                        .padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         text = "未开启实时通知权限，点此前往（若已在开发者选项开启可忽略）",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.weight(1f, fill = false)
+                        modifier = Modifier.weight(1f)
                     )
                     IconButton(
                         onClick = onDismissPromotedHint,
@@ -107,96 +102,93 @@ fun MonitorScreen(
 
         Spacer(modifier = Modifier.weight(1f))
 
-        Box(contentAlignment = Alignment.Center) {
-            Box(
-                modifier = Modifier
-                    .size(280.dp)
-                    .clip(CircleShape)
-                    .background(
-                        Brush.radialGradient(
-                            if (isDark) {
-                                listOf(
-                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
-                                    Color.Transparent
-                                )
-                            } else {
-                                listOf(Color.White.copy(alpha = 0.6f), Color.Transparent)
-                            }
-                        )
-                    )
-                    .clickable(onClick = onForceRefresh)
-            )
-
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            // Crystal Liquid Glass battery dial orb
+            LiquidGlassButton(
+                backdrop = backdrop,
+                shape = CircleShape,
+                onClick = onForceRefresh,
+                refractionHeight = 20.dp,
+                refractionAmount = 34.dp,
+                pressScale = 1.05f,
+                modifier = Modifier.size(228.dp)
+            ) {
                 val displayBattery = if (earbudState.hasBatteryLevel) {
                     "${earbudState.batteryLevel}%"
                 } else {
                     "--"
                 }
-
                 Text(
                     text = displayBattery,
                     style = MaterialTheme.typography.displayLarge.copy(
-                        fontSize = 96.sp,
+                        fontSize = 84.sp,
                         fontWeight = FontWeight.Light,
                         letterSpacing = (-2).sp
                     ),
                     color = MaterialTheme.colorScheme.primary
                 )
+            }
 
-                Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(22.dp))
 
-                Surface(
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f),
-                    shape = CircleShape
+            // Separate crystal Liquid Glass device pill
+            LiquidGlassSurface(
+                backdrop = backdrop,
+                shape = CircleShape,
+                refractionHeight = 12.dp,
+                refractionAmount = 22.dp,
+                chromaticAberration = true
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_headset),
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        val statusLabel = when {
-                            !earbudState.isConnected -> "未连接设备"
-                            earbudState.hasBatteryLevel -> earbudState.displayDeviceName
-                            else -> "${earbudState.displayDeviceName} · 读取电量中"
-                        }
-                        Text(
-                            text = statusLabel,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary
-                        )
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_headset),
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    val statusLabel = when {
+                        !earbudState.isConnected -> "未连接设备"
+                        earbudState.hasBatteryLevel -> earbudState.displayDeviceName
+                        else -> "${earbudState.displayDeviceName} · 读取电量中"
                     }
+                    Text(
+                        text = statusLabel,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary
+                    )
                 }
             }
         }
 
         Spacer(modifier = Modifier.weight(1f))
 
+        // Unified full-capsule action row matching NoteScreen's button geometry & baseline
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            BigRoundButton(
+            LiquidGlassActionButton(
+                backdrop = backdrop,
                 text = "启动服务",
                 icon = rememberVectorPainter(Icons.Default.Check),
-                color = MaterialTheme.colorScheme.primary,
-                onClick = onStartService
+                isPrimary = true,
+                onClick = onStartService,
+                modifier = Modifier.weight(1f)
             )
 
-            BigRoundButton(
+            LiquidGlassActionButton(
+                backdrop = backdrop,
                 text = "彻底关闭",
                 icon = rememberVectorPainter(Icons.Default.Close),
-                color = MaterialTheme.colorScheme.error,
-                onClick = onStopService
+                isPrimary = false,
+                contentColor = MaterialTheme.colorScheme.error,
+                onClick = onStopService,
+                modifier = Modifier.weight(1f)
             )
         }
-
-        Spacer(modifier = Modifier.height(24.dp))
     }
 }

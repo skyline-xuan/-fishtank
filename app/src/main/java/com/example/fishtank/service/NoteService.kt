@@ -134,5 +134,13 @@ class NoteService : Service() {
             appContext.getSystemService(NotificationManager::class.java)
                 ?.cancel(LiveCapsuleNotifications.NOTE_NOTIFICATION_ID)
         }
+
+        fun refreshStyleIfRunning(context: Context) {
+            if (!isRunning) return
+            val note = FishTankRepository.readPersistedNote(context).trim()
+            if (note.isNotEmpty()) {
+                showNote(context, note)
+            }
+        }
     }
 }

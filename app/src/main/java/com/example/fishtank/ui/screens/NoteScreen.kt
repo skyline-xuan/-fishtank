@@ -1,22 +1,22 @@
 package com.example.fishtank.ui.screens
 
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
@@ -29,17 +29,36 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.fishtank.ui.components.LiquidGlassActionButton
+import com.example.fishtank.ui.components.LiquidGlassSurface
+import com.example.fishtank.ui.components.PageHeader
+import com.example.fishtank.ui.components.UnifiedCardShape
+import com.example.fishtank.ui.components.UnifiedPageHorizontalPadding
+import com.example.fishtank.ui.theme.LocalFishTankDarkTheme
+import com.kyant.backdrop.Backdrop
 
 @Composable
 fun NoteScreen(
+    backdrop: Backdrop,
     savedNote: String,
     onSendNote: (String) -> Unit,
     onClearNote: () -> Unit
 ) {
-    val isDark = isSystemInDarkTheme()
+    val isDark = LocalFishTankDarkTheme.current
+    val density = LocalDensity.current
+    val focusManager = LocalFocusManager.current
+
+    val isImeOpen = WindowInsets.ime.getBottom(density) > 0
+    val bottomSpacing by animateDpAsState(
+        targetValue = if (isImeOpen) 16.dp else 112.dp,
+        label = "NoteBottomSpacing"
+    )
+
     var textInput by rememberSaveable { mutableStateOf(savedNote) }
     var lastSavedNote by rememberSaveable { mutableStateOf(savedNote) }
 
@@ -55,36 +74,26 @@ fun NoteScreen(
             .fillMaxSize()
             .statusBarsPadding()
             .imePadding()
-            .padding(horizontal = 24.dp)
-            .padding(top = 24.dp, bottom = 112.dp)
+            .padding(horizontal = UnifiedPageHorizontalPadding)
+            .padding(top = 24.dp, bottom = bottomSpacing)
     ) {
-        Text(
-            text = "胶囊便签",
-            style = MaterialTheme.typography.headlineLarge,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface
-        )
-        Text(
-            text = "设置显示在通知栏与胶囊中的内容",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+        PageHeader(
+            title = "胶囊便签",
+            subtitle = "设置显示在通知栏与胶囊中的内容"
         )
 
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(if (isImeOpen) 14.dp else 22.dp))
 
-        val cardColor = if (isDark) {
-            Color(0xFF1E1E1E).copy(alpha = 0.6f)
-        } else {
-            Color.White.copy(alpha = 0.7f)
-        }
-
-        Card(
+        LiquidGlassSurface(
+            backdrop = backdrop,
+            shape = UnifiedCardShape,
+            blurRadius = 0.dp,
+            refractionHeight = 14.dp,
+            refractionAmount = 24.dp,
+            chromaticAberration = false,
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f),
-            shape = RoundedCornerShape(28.dp),
-            colors = CardDefaults.cardColors(containerColor = cardColor),
-            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+                .weight(1f)
         ) {
             TextField(
                 value = textInput,
@@ -92,12 +101,13 @@ fun NoteScreen(
                 placeholder = {
                     Text(
                         "在此输入提醒事项...",
-                        color = if (isDark) Color.Gray else Color.Gray.copy(alpha = 0.5f)
+                        color = if (isDark) Color.LightGray.copy(alpha = 0.55f) else Color.Gray.copy(alpha = 0.6f)
                     )
                 },
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Transparent),
+                    .background(Color.Transparent)
+                    .padding(4.dp),
                 colors = TextFieldDefaults.colors(
                     focusedContainerColor = Color.Transparent,
                     unfocusedContainerColor = Color.Transparent,
@@ -110,40 +120,37 @@ fun NoteScreen(
             )
         }
 
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(if (isImeOpen) 14.dp else 22.dp))
 
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Button(
-                onClick = { onSendNote(textInput) },
-                modifier = Modifier
-                    .weight(1f)
-                    .height(56.dp),
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
-                )
-            ) {
-                Text("发送通知")
-            }
-
-            Button(
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            LiquidGlassActionButton(
+                backdrop = backdrop,
+                text = "发送通知",
+                icon = rememberVectorPainter(Icons.Default.Check),
+                isPrimary = true,
                 onClick = {
+                    focusManager.clearFocus()
+                    onSendNote(textInput)
+                },
+                modifier = Modifier.weight(1f)
+            )
+
+            LiquidGlassActionButton(
+                backdrop = backdrop,
+                text = "清除内容",
+                icon = rememberVectorPainter(Icons.Default.Close),
+                isPrimary = false,
+                contentColor = MaterialTheme.colorScheme.error,
+                onClick = {
+                    focusManager.clearFocus()
                     textInput = ""
                     onClearNote()
                 },
-                modifier = Modifier
-                    .weight(0.4f)
-                    .height(56.dp),
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f),
-                    contentColor = MaterialTheme.colorScheme.primary
-                ),
-                elevation = ButtonDefaults.buttonElevation(0.dp)
-            ) {
-                Text("清除")
-            }
+                modifier = Modifier.weight(1f)
+            )
         }
     }
 }
