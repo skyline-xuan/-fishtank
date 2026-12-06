@@ -1,113 +1,138 @@
 package com.example.fishtank.service
 
-import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.graphics.Color
 import android.os.Build
 import android.os.IBinder
-import androidx.core.app.NotificationCompat // 🔥 使用 Compat
-import androidx.glance.appwidget.updateAll
-import kotlinx.coroutines.MainScope
-import kotlinx.coroutines.launch
-import com.example.fishtank.R
-import com.example.fishtank.ui.MainActivity
-import com.example.fishtank.widget.NoteWidget
-
-// 🔥 引入我们的“便利贴”
-import com.example.fishtank.util.enableCapsule
-import com.example.fishtank.util.setCapsuleText
+import android.util.Log
+import androidx.core.content.ContextCompat
+import com.example.fishtank.data.FishTankRepository
+import com.example.fishtank.notification.LiveCapsuleNotifications
 
 class NoteService : Service() {
 
-    private val CHANNEL_ID = "live_capsule_final"
-    private val NOTIFICATION_ID = 8888
-    private val PREFS_NAME = "FishTankPrefs"
+    private val serviceStartTime = System.currentTimeMillis()
 
-    override fun onBind(intent: Intent?): IBinder? { return null }
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        isRunning = true
+        FishTankRepository.ensureInitialized(this)
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val action = intent?.action
-        if ("ACTION_UPDATE_NOTE" == action) {
-            val note = intent?.getStringExtra("EXTRA_CONTENT") ?: ""
-            updateNote(note)
-        } else if ("ACTION_CLEAR_NOTE" == action) {
-            updateNote("")
-        } else {
-            val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val savedNote = prefs.getString("KEY_NOTE", "") ?: ""
-            if (savedNote.isNotEmpty()) showNotification(savedNote)
+        when (intent?.action) {
+            ACTION_UPDATE_NOTE -> {
+                val note = intent.getStringExtra(EXTRA_CONTENT).orEmpty().trim()
+                return applyNoteUpdate(note)
+            }
+
+            ACTION_CLEAR_NOTE -> {
+                return applyNoteUpdate("")
+            }
+
+            else -> {
+                val savedNote = FishTankRepository.readPersistedNote(this).trim()
+                return if (savedNote.isNotEmpty()) {
+                    if (showForegroundCapsule(savedNote)) START_STICKY else {
+                        stopSelf()
+                        START_NOT_STICKY
+                    }
+                } else {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf()
+                    START_NOT_STICKY
+                }
+            }
         }
-        return START_STICKY
     }
 
-    private fun updateNote(content: String) {
-        getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putString("KEY_NOTE", content).apply()
-        MainScope().launch { try { NoteWidget().updateAll(applicationContext) } catch (e: Exception) {} }
+    override fun onDestroy() {
+        isRunning = false
+        super.onDestroy()
+    }
 
-        if (content.isEmpty()) {
+    private fun applyNoteUpdate(content: String): Int {
+        FishTankRepository.updateNote(this, content)
+        return if (content.isEmpty()) {
             stopForeground(STOP_FOREGROUND_REMOVE)
+            getSystemService(NotificationManager::class.java)
+                ?.cancel(LiveCapsuleNotifications.NOTE_NOTIFICATION_ID)
             stopSelf()
+            START_NOT_STICKY
         } else {
-            showNotification(content)
+            if (showForegroundCapsule(content)) START_STICKY else {
+                stopSelf()
+                START_NOT_STICKY
+            }
         }
     }
 
-    private fun showNotification(content: String) {
-        createNotificationChannel()
-
-        val intent = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
-        }
-        val pendingIntent = PendingIntent.getActivity(
-            this, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+    private fun showForegroundCapsule(content: String): Boolean {
+        val notification = LiveCapsuleNotifications.buildNoteCapsule(
+            context = this,
+            content = content,
+            startTimeMillis = serviceStartTime
         )
-
-        // 使用 NotificationCompat.Builder
-        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_edit)
-            .setContentTitle("胶囊便签")
-            .setContentText(content)
-            .setContentIntent(pendingIntent)
-            .setColor(Color.parseColor("#FFD700"))
-            .setOnlyAlertOnce(true)
-            .setAutoCancel(false)
-
-            // 🔥 直接调用！就像那个 GitHub 项目一样！
-            .enableCapsule(true)
-            .setCapsuleText(if(content.length > 6) content.substring(0, 6) + ".." else content)
-
-        try {
-            if (Build.VERSION.SDK_INT >= 34) {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 startForeground(
-                    NOTIFICATION_ID,
-                    builder.build(),
+                    LiveCapsuleNotifications.NOTE_NOTIFICATION_ID,
+                    notification,
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
                 )
             } else {
-                startForeground(NOTIFICATION_ID, builder.build())
+                startForeground(LiveCapsuleNotifications.NOTE_NOTIFICATION_ID, notification)
             }
+            true
         } catch (e: Exception) {
-            e.printStackTrace()
-            try { startForeground(NOTIFICATION_ID, builder.build()) } catch (e2: Exception) {}
+            Log.e(TAG, "Failed to start foreground for NoteService", e)
+            false
         }
     }
 
-    private fun createNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                "实时便签",
-                NotificationManager.IMPORTANCE_HIGH // 三星灵动岛必须是 HIGH
-            ).apply {
-                setShowBadge(true)
-                lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+    companion object {
+        private const val TAG = "NoteService"
+
+        const val ACTION_UPDATE_NOTE = "com.example.fishtank.action.UPDATE_NOTE"
+        const val ACTION_CLEAR_NOTE = "com.example.fishtank.action.CLEAR_NOTE"
+        const val EXTRA_CONTENT = "EXTRA_CONTENT"
+
+        @Volatile
+        var isRunning: Boolean = false
+            private set
+
+        fun showNote(context: Context, rawContent: String): Boolean {
+            val content = rawContent.trim()
+            if (content.isEmpty()) {
+                clearNote(context)
+                return false
             }
-            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+            val appContext = context.applicationContext
+            FishTankRepository.updateNote(appContext, content)
+            val intent = Intent(appContext, NoteService::class.java).apply {
+                action = ACTION_UPDATE_NOTE
+                putExtra(EXTRA_CONTENT, content)
+            }
+            return try {
+                ContextCompat.startForegroundService(appContext, intent)
+                true
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to start NoteService", e)
+                false
+            }
+        }
+
+        fun clearNote(context: Context) {
+            val appContext = context.applicationContext
+            FishTankRepository.updateNote(appContext, "")
+            appContext.stopService(Intent(appContext, NoteService::class.java))
+            appContext.getSystemService(NotificationManager::class.java)
+                ?.cancel(LiveCapsuleNotifications.NOTE_NOTIFICATION_ID)
         }
     }
 }

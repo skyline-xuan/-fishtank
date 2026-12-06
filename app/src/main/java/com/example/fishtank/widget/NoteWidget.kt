@@ -33,6 +33,7 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.example.fishtank.R
+import com.example.fishtank.data.FishTankRepository
 import com.example.fishtank.ui.MainActivity
 
 class NoteWidgetReceiver : GlanceAppWidgetReceiver() {
@@ -42,19 +43,13 @@ class NoteWidgetReceiver : GlanceAppWidgetReceiver() {
 class NoteWidget : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
+        val earbudState = FishTankRepository.readPersistedEarbudState(context)
+        val noteContent = FishTankRepository.readPersistedNote(context)
+
         provideContent {
-            val prefs = context.getSharedPreferences("FishTankPrefs", Context.MODE_PRIVATE)
-            val batteryLevel = prefs.getInt("KEY_BATTERY_LEVEL", -1)
-            val noteContent = prefs.getString("KEY_NOTE", "") ?: ""
-            val deviceName = prefs.getString("KEY_DEVICE_NAME", "") ?: "电子鱼缸"
-
-            // 手动判断深色模式
             val isDark = (context.resources.configuration.uiMode and
-                    Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+                Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
 
-            // --- 颜色配置 (纯色版) ---
-
-            // 背景色：白天牛奶蓝，晚上磨砂黑 (不透明)
             val bgColorRaw = if (isDark) Color(0xFF1E1E1E) else Color(0xFFEBF5FB)
             val bgColor = ColorProvider(bgColorRaw)
 
@@ -65,7 +60,6 @@ class NoteWidget : GlanceAppWidget() {
             val textColor = ColorProvider(textColorRaw)
 
             val hintColor = ColorProvider(textColorRaw.copy(alpha = 0.5f))
-
             val dividerColor = ColorProvider(primaryColorRaw.copy(alpha = 0.2f))
 
             val startAppIntent = Intent(context, MainActivity::class.java).apply {
@@ -81,28 +75,27 @@ class NoteWidget : GlanceAppWidget() {
                     .clickable(actionStartActivity(startAppIntent))
             ) {
                 Column(modifier = GlanceModifier.fillMaxSize()) {
-
                     Row(
                         modifier = GlanceModifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Image(
                             provider = ImageProvider(R.drawable.ic_headset),
-                            contentDescription = "Icon",
+                            contentDescription = "耳机图标",
                             modifier = GlanceModifier.size(24.dp)
                         )
                         Spacer(modifier = GlanceModifier.width(8.dp))
 
                         Text(
-                            text = if(batteryLevel >= 0) deviceName else "未连接",
+                            text = earbudState.widgetDeviceName,
                             style = TextStyle(color = hintColor, fontSize = 14.sp)
                         )
 
                         Spacer(modifier = GlanceModifier.defaultWeight())
 
-                        if (batteryLevel >= 0) {
+                        if (earbudState.hasBatteryLevel) {
                             Text(
-                                text = "$batteryLevel%",
+                                text = "${earbudState.batteryLevel}%",
                                 style = TextStyle(
                                     color = primaryColor,
                                     fontSize = 24.sp,

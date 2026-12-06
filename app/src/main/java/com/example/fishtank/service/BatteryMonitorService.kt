@@ -1,74 +1,67 @@
 package com.example.fishtank.service
 
 import android.annotation.SuppressLint
+import android.app.ForegroundServiceStartNotAllowedException
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.app.Service
-import android.bluetooth.BluetoothClass
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothHeadset
+import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.graphics.Color
+import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.util.Log
-import androidx.glance.appwidget.updateAll
+import androidx.core.content.ContextCompat
+import com.example.fishtank.bluetooth.BluetoothUtils
+import com.example.fishtank.data.FishTankRepository
+import com.example.fishtank.notification.LiveCapsuleNotifications
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.MainScope
-
-import com.example.fishtank.R
-import com.example.fishtank.ui.MainActivity
-import com.example.fishtank.widget.NoteWidget
-import com.example.fishtank.data.EarbudState
 
 class BatteryMonitorService : Service() {
 
-    private val CHANNEL_ID = "live_capsule_battery" // 独立的电量通道
-    private val NOTIFICATION_ID = 999
-    private val PREFS_NAME = "FishTankPrefs"
-
     private val handler = Handler(Looper.getMainLooper())
-    private val serviceScope = CoroutineScope(Dispatchers.Main)
-
-    private var bluetoothHeadset: BluetoothHeadset? = null
-    private lateinit var atCommandReceiver: BroadcastReceiver
-    private var activeDevice: BluetoothDevice? = null
-
-    // 【修改点 1】：新增服务启动时的固定基准时间，防止时间戳频繁跳动
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val serviceStartTime = System.currentTimeMillis()
 
+    private var bluetoothHeadset: BluetoothHeadset? = null
+    private var activeDevice: BluetoothDevice? = null
+    private var baseReceiverRegistered = false
+    private var atReceiverRegistered = false
+
     private val disconnectRunnable = Runnable {
-        try {
-            if (!isBluetoothConnected()) {
-                performFullShutdown()
-            }
-        } catch (e: Exception) { e.printStackTrace() }
+        if (!BluetoothUtils.isAudioBluetoothConnected(this)) {
+            performFullShutdown()
+        }
     }
 
     private val profileListener = object : BluetoothProfile.ServiceListener {
+        @SuppressLint("MissingPermission")
         override fun onServiceConnected(profile: Int, proxy: BluetoothProfile?) {
-            if (profile == BluetoothProfile.HEADSET) {
-                bluetoothHeadset = proxy as BluetoothHeadset
-                Log.d("FishTank", "HFP 代理已连接")
-                activeDevice?.let {
-                    val level = getBatteryLevelViaReflection(it)
-                    if (level >= 0) updateBatteryInfo(it.alias ?: it.name ?: "耳机", level)
-                    sendIPhoneHack(it)
-                }
+            if (profile != BluetoothProfile.HEADSET) return
+            val headset = proxy as? BluetoothHeadset ?: return
+            bluetoothHeadset = headset
+            Log.d(TAG, "HFP 代理已连接")
+
+            val target = resolveActiveDevice(headset)
+            if (target != null) {
+                activeDevice = target
+                refreshFromDevice(target, triggerAtQuery = true)
             }
         }
+
         override fun onServiceDisconnected(profile: Int) {
             if (profile == BluetoothProfile.HEADSET) {
                 bluetoothHeadset = null
@@ -76,292 +69,332 @@ class BatteryMonitorService : Service() {
         }
     }
 
-    private fun performFullShutdown() {
-        try {
-            val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            manager.cancel(NOTIFICATION_ID)
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
-            EarbudState.clearState()
-            refreshWidget()
-        } catch (e: Exception) { e.printStackTrace() }
-    }
+    private val baseReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val action = intent?.action ?: return
+            val device = BluetoothUtils.getParcelableDevice(intent) ?: return
+            if (!BluetoothUtils.isAudioDevice(this@BatteryMonitorService, device)) return
 
-    override fun onBind(intent: Intent?): IBinder? { return null }
-
-    override fun onCreate() {
-        super.onCreate()
-        try {
-            showPlaceholderNotification()
-            loadFromDisk()
-            if (!isBluetoothConnected()) {
-                stopSelf()
-                return
-            }
-            syncToUIState()
-
-            val adapter = (getSystemService(Context.BLUETOOTH_SERVICE) as? android.bluetooth.BluetoothManager)?.adapter
-            adapter?.getProfileProxy(this, profileListener, BluetoothProfile.HEADSET)
-
-            val filter = IntentFilter().apply {
-                addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
-                addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
-                addAction("android.bluetooth.device.action.BATTERY_LEVEL_CHANGED")
-            }
-            registerReceiver(baseReceiver, filter)
-
-            atCommandReceiver = object : BroadcastReceiver() {
-                @Suppress("DEPRECATION", "UNCHECKED_CAST")
-                override fun onReceive(context: Context?, intent: Intent?) {
-                    try {
-                        if (intent?.action == BluetoothHeadset.ACTION_VENDOR_SPECIFIC_HEADSET_EVENT) {
-                            val cmd = intent.getStringExtra(BluetoothHeadset.EXTRA_VENDOR_SPECIFIC_HEADSET_EVENT_CMD)
-                            val args = intent.getExtras()?.get(BluetoothHeadset.EXTRA_VENDOR_SPECIFIC_HEADSET_EVENT_ARGS) as? Array<Any>
-                            val device = if (Build.VERSION.SDK_INT >= 33) {
-                                intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
-                            } else {
-                                @Suppress("DEPRECATION")
-                                intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
-                            }
-
-                            if (cmd == "+IPHONEACCEV" && args != null && args.size >= 3) {
-                                val levelIndex = args[2].toString().toIntOrNull()
-                                if (levelIndex != null && device != null) {
-                                    val realLevel = (levelIndex + 1) * 10
-                                    Log.i("FishTank", "收到 AT 电量: $realLevel%")
-                                    updateBatteryInfo(device.alias ?: device.name ?: "耳机", realLevel)
-                                }
-                            }
-                        }
-                    } catch (e: Exception) { e.printStackTrace() }
-                }
-            }
-            val atFilter = IntentFilter(BluetoothHeadset.ACTION_VENDOR_SPECIFIC_HEADSET_EVENT)
-            atFilter.addCategory(BluetoothHeadset.VENDOR_SPECIFIC_HEADSET_EVENT_COMPANY_ID_CATEGORY + "." + 76)
-            registerReceiver(atCommandReceiver, atFilter)
-
-            if (isBluetoothConnected()) {
-                handler.postDelayed({ activeDevice?.let { sendIPhoneHack(it) } }, 2000)
-            }
-        } catch (e: Exception) {
-            e.printStackTrace()
-            stopSelf()
-        }
-    }
-
-    override fun onDestroy() {
-        super.onDestroy()
-        try {
-            val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            manager.cancel(NOTIFICATION_ID)
-            val adapter = (getSystemService(Context.BLUETOOTH_SERVICE) as? android.bluetooth.BluetoothManager)?.adapter
-            if (bluetoothHeadset != null) {
-                adapter?.closeProfileProxy(BluetoothProfile.HEADSET, bluetoothHeadset)
-            }
-            handler.removeCallbacksAndMessages(null)
-            unregisterReceiver(baseReceiver)
-            unregisterReceiver(atCommandReceiver)
-            serviceScope.cancel()
-        } catch (e: Exception) { e.printStackTrace() }
-    }
-
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        try {
-            if (currentDeviceName.isNotEmpty()) {
-                updateNotification()
-            } else {
-                showPlaceholderNotification()
-            }
-
-            when (intent?.action) {
-                "ACTION_STOP_ALL" -> {
+            when (action) {
+                BluetoothDevice.ACTION_ACL_CONNECTED -> {
                     handler.removeCallbacks(disconnectRunnable)
-                    performFullShutdown()
-                    return START_NOT_STICKY
+                    activeDevice = device
+                    refreshFromDevice(device, triggerAtQuery = false)
+                    handler.postDelayed({ sendIPhoneHack(device) }, 1500L)
                 }
-                "ACTION_FORCE_REFRESH" -> {
-                    activeDevice?.let {
-                        val level = getBatteryLevelViaReflection(it)
-                        if (level >= 0) updateBatteryInfo(it.alias ?: it.name ?: "耳机", level)
-                        sendIPhoneHack(it)
+
+                BluetoothDevice.ACTION_ACL_DISCONNECTED -> {
+                    handler.removeCallbacks(disconnectRunnable)
+                    handler.postDelayed(disconnectRunnable, DISCONNECT_GRACE_MS)
+                }
+
+                BluetoothUtils.ACTION_BATTERY_LEVEL_CHANGED -> {
+                    val level = intent.getIntExtra(BluetoothUtils.EXTRA_BATTERY_LEVEL, -1)
+                    if (level in 0..100) {
+                        handler.removeCallbacks(disconnectRunnable)
+                        activeDevice = device
+                        val name = BluetoothUtils.getDeviceDisplayName(this@BatteryMonitorService, device)
+                        updateBatteryInfo(name, level)
                     }
                 }
             }
-        } catch (e: Exception) { e.printStackTrace() }
+        }
+    }
+
+    private val atCommandReceiver = object : BroadcastReceiver() {
+        @Suppress("DEPRECATION")
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != BluetoothHeadset.ACTION_VENDOR_SPECIFIC_HEADSET_EVENT) return
+            val cmd = intent.getStringExtra(BluetoothHeadset.EXTRA_VENDOR_SPECIFIC_HEADSET_EVENT_CMD)
+            if (cmd != BluetoothUtils.CMD_IPHONE_ACCEV) return
+
+            val args = intent.extras?.get(BluetoothHeadset.EXTRA_VENDOR_SPECIFIC_HEADSET_EVENT_ARGS) as? Array<*>
+            val device = BluetoothUtils.getParcelableDevice(intent) ?: activeDevice ?: return
+            val realLevel = BluetoothUtils.parseIphoneAccevBattery(args) ?: return
+
+            Log.i(TAG, "收到 AT 电量: $realLevel%")
+            activeDevice = device
+            val name = BluetoothUtils.getDeviceDisplayName(this@BatteryMonitorService, device)
+            updateBatteryInfo(name, realLevel)
+        }
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        isRunning = true
+        FishTankRepository.ensureInitialized(this)
+
+        val placeholder = LiveCapsuleNotifications.buildBatteryPlaceholder(this, serviceStartTime)
+        if (!startForegroundSafe(placeholder)) {
+            performFullShutdown()
+            return
+        }
+
+        if (!BluetoothUtils.hasBluetoothConnectPermission(this) || !BluetoothUtils.isAudioBluetoothConnected(this)) {
+            performFullShutdown()
+            return
+        }
+
+        registerBluetoothReceivers()
+
+        val adapter = (getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
+        adapter?.getProfileProxy(this, profileListener, BluetoothProfile.HEADSET)
+
+        refreshNotificationFromRepository()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_STOP_ALL, ACTION_CLEAR_BATTERY -> {
+                handler.removeCallbacks(disconnectRunnable)
+                performFullShutdown()
+                return START_NOT_STICKY
+            }
+        }
+
+        if (!BluetoothUtils.hasBluetoothConnectPermission(this) || !BluetoothUtils.isAudioBluetoothConnected(this)) {
+            performFullShutdown()
+            return START_NOT_STICKY
+        }
+
+        when (intent?.action) {
+            ACTION_UPDATE_BATTERY -> {
+                handler.removeCallbacks(disconnectRunnable)
+                val name = intent.getStringExtra(EXTRA_DEVICE_NAME)
+                val level = intent.getIntExtra(EXTRA_BATTERY_LEVEL, -1)
+                FishTankRepository.updateEarbudState(
+                    context = this,
+                    deviceName = name,
+                    batteryLevel = level.takeIf { it in 0..100 },
+                    isConnected = true
+                )
+                refreshNotificationFromRepository()
+            }
+
+            ACTION_FORCE_REFRESH -> {
+                val target = resolveActiveDevice(bluetoothHeadset)
+                if (target != null) {
+                    activeDevice = target
+                    refreshFromDevice(target, triggerAtQuery = true)
+                } else {
+                    refreshNotificationFromRepository()
+                }
+            }
+
+            else -> {
+                val target = resolveActiveDevice(bluetoothHeadset)
+                if (target != null) {
+                    activeDevice = target
+                    refreshFromDevice(target, triggerAtQuery = false)
+                } else {
+                    refreshNotificationFromRepository()
+                }
+            }
+        }
+
         return START_STICKY
     }
 
-    private fun getBatteryLevelViaReflection(device: BluetoothDevice): Int {
+    override fun onDestroy() {
+        isRunning = false
+        handler.removeCallbacksAndMessages(null)
+        serviceScope.cancel()
+
+        try {
+            val adapter = (getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
+            bluetoothHeadset?.let { adapter?.closeProfileProxy(BluetoothProfile.HEADSET, it) }
+            bluetoothHeadset = null
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to close HFP proxy", e)
+        }
+
+        if (baseReceiverRegistered) {
+            runCatching { unregisterReceiver(baseReceiver) }
+            baseReceiverRegistered = false
+        }
+        if (atReceiverRegistered) {
+            runCatching { unregisterReceiver(atCommandReceiver) }
+            atReceiverRegistered = false
+        }
+
+        super.onDestroy()
+    }
+
+    private fun registerBluetoothReceivers() {
+        val baseFilter = IntentFilter().apply {
+            addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
+            addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
+            addAction(BluetoothUtils.ACTION_BATTERY_LEVEL_CHANGED)
+        }
+        ContextCompat.registerReceiver(this, baseReceiver, baseFilter, ContextCompat.RECEIVER_EXPORTED)
+        baseReceiverRegistered = true
+
+        val atFilter = IntentFilter(BluetoothHeadset.ACTION_VENDOR_SPECIFIC_HEADSET_EVENT).apply {
+            addCategory("${BluetoothHeadset.VENDOR_SPECIFIC_HEADSET_EVENT_COMPANY_ID_CATEGORY}.${BluetoothUtils.APPLE_COMPANY_ID}")
+        }
+        ContextCompat.registerReceiver(this, atCommandReceiver, atFilter, ContextCompat.RECEIVER_EXPORTED)
+        atReceiverRegistered = true
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun resolveActiveDevice(headset: BluetoothHeadset?): BluetoothDevice? {
+        activeDevice?.let { return it }
+        if (headset == null || !BluetoothUtils.hasBluetoothConnectPermission(this)) return null
         return try {
-            val method = device.javaClass.getMethod("getBatteryLevel")
-            method.invoke(device) as Int
-        } catch (e: Exception) { -1 }
+            val connected = headset.connectedDevices
+            connected.firstOrNull { BluetoothUtils.isAudioDevice(this, it) } ?: connected.firstOrNull()
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun refreshFromDevice(device: BluetoothDevice, triggerAtQuery: Boolean) {
+        val name = BluetoothUtils.getDeviceDisplayName(this, device)
+        val level = BluetoothUtils.getBatteryLevelViaReflection(device)
+        FishTankRepository.updateEarbudState(
+            context = this,
+            deviceName = name,
+            batteryLevel = level.takeIf { it in 0..100 },
+            isConnected = true
+        )
+        refreshNotificationFromRepository()
+        if (triggerAtQuery) {
+            sendIPhoneHack(device)
+        }
+    }
+
+    private fun updateBatteryInfo(name: String, level: Int) {
+        FishTankRepository.updateEarbudState(
+            context = this,
+            deviceName = name,
+            batteryLevel = level,
+            isConnected = true
+        )
+        refreshNotificationFromRepository()
+    }
+
+    private fun refreshNotificationFromRepository() {
+        val state = FishTankRepository.earbudState.value
+        val notification = if (state.isConnected || state.deviceName.isNotBlank() || state.hasBatteryLevel) {
+            LiveCapsuleNotifications.buildBatteryCapsule(this, state, serviceStartTime)
+        } else {
+            LiveCapsuleNotifications.buildBatteryPlaceholder(this, serviceStartTime)
+        }
+        if (!startForegroundSafe(notification)) {
+            performFullShutdown()
+        }
+    }
+
+    private fun startForegroundSafe(notification: Notification): Boolean {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(
+                    LiveCapsuleNotifications.BATTERY_NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+                )
+            } else {
+                startForeground(LiveCapsuleNotifications.BATTERY_NOTIFICATION_ID, notification)
+            }
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "Unable to enter foreground for BatteryMonitorService", e)
+            false
+        }
+    }
+
+    private fun performFullShutdown() {
+        try {
+            val manager = getSystemService(NotificationManager::class.java)
+            manager?.cancel(LiveCapsuleNotifications.BATTERY_NOTIFICATION_ID)
+            stopForeground(STOP_FOREGROUND_REMOVE)
+        } catch (e: Exception) {
+            Log.w(TAG, "Error stopping foreground", e)
+        }
+        FishTankRepository.clearEarbudState(this)
+        stopSelf()
     }
 
     @SuppressLint("MissingPermission")
     private fun sendIPhoneHack(device: BluetoothDevice) {
+        if (!BluetoothUtils.hasBluetoothConnectPermission(this)) return
         serviceScope.launch {
             try {
-                for (i in 1..3) {
+                repeat(3) {
                     bluetoothHeadset?.sendVendorSpecificResultCode(device, "+XAPL", "iPhone,7")
-                    delay(800)
+                    delay(800L)
                 }
-            } catch (e: Exception) { e.printStackTrace() }
+            } catch (e: Exception) {
+                Log.w(TAG, "sendVendorSpecificResultCode failed", e)
+            }
         }
-    }
-
-    private val baseReceiver = object : BroadcastReceiver() {
-        @SuppressLint("MissingPermission")
-        override fun onReceive(context: Context?, intent: Intent?) {
-            try {
-                val action = intent?.action ?: return
-                val device = if (Build.VERSION.SDK_INT >= 33) {
-                    intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
-                } else {
-                    @Suppress("DEPRECATION")
-                    intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
-                }
-                if (device == null || !isAudioDevice(device)) return
-
-                when (action) {
-                    BluetoothDevice.ACTION_ACL_CONNECTED -> {
-                        handler.removeCallbacks(disconnectRunnable)
-                        activeDevice = device
-                        val name = device.alias ?: device.name
-                        if (!name.isNullOrEmpty()) {
-                            currentDeviceName = name
-                            updateNotification()
-                            val instantLevel = getBatteryLevelViaReflection(device)
-                            if (instantLevel >= 0) {
-                                updateBatteryInfo(name, instantLevel)
-                            }
-                            handler.postDelayed({ sendIPhoneHack(device) }, 1500)
-                        }
-                    }
-                    BluetoothDevice.ACTION_ACL_DISCONNECTED -> {
-                        handler.removeCallbacks(disconnectRunnable)
-                        handler.postDelayed(disconnectRunnable, 5000)
-                    }
-                    "android.bluetooth.device.action.BATTERY_LEVEL_CHANGED" -> {
-                        val level = intent.getIntExtra("android.bluetooth.device.extra.BATTERY_LEVEL", -1)
-                        if (level >= 0) {
-                            handler.removeCallbacks(disconnectRunnable)
-                            updateBatteryInfo(device.alias ?: device.name ?: currentDeviceName, level)
-                        }
-                    }
-                }
-            } catch (e: Exception) { e.printStackTrace() }
-        }
-    }
-
-    @SuppressLint("MissingPermission")
-    private fun isAudioDevice(device: BluetoothDevice): Boolean {
-        try {
-            val bluetoothClass = device.bluetoothClass ?: return false
-            val majorClass = bluetoothClass.majorDeviceClass
-            return majorClass == BluetoothClass.Device.Major.AUDIO_VIDEO
-        } catch (e: Exception) { return false }
     }
 
     companion object {
-        private var currentDeviceName: String = ""
-        private var currentBatteryLevel: Int = -1
-    }
+        private const val TAG = "BatteryMonitorService"
+        private const val DISCONNECT_GRACE_MS = 5000L
 
-    private fun updateBatteryInfo(name: String, level: Int) {
-        if (currentDeviceName != name || currentBatteryLevel != level) {
-            currentDeviceName = name
-            currentBatteryLevel = level
-            saveToDisk()
-            updateNotification()
-            syncToUIState()
+        const val ACTION_START = "com.example.fishtank.action.START_BATTERY_MONITOR"
+        const val ACTION_UPDATE_BATTERY = "com.example.fishtank.action.UPDATE_BATTERY"
+        const val ACTION_CLEAR_BATTERY = "com.example.fishtank.action.CLEAR_BATTERY"
+        const val ACTION_FORCE_REFRESH = "com.example.fishtank.action.FORCE_REFRESH"
+        const val ACTION_STOP_ALL = "com.example.fishtank.action.STOP_ALL"
+
+        const val EXTRA_DEVICE_NAME = "EXTRA_DEVICE_NAME"
+        const val EXTRA_BATTERY_LEVEL = "EXTRA_BATTERY_LEVEL"
+
+        @Volatile
+        var isRunning: Boolean = false
+            private set
+
+        fun start(context: Context): Boolean {
+            if (!BluetoothUtils.hasBluetoothConnectPermission(context)) return false
+            val intent = Intent(context, BatteryMonitorService::class.java).apply {
+                action = ACTION_START
+            }
+            return startForegroundSafely(context, intent)
         }
-    }
 
-    private fun isBluetoothConnected(): Boolean {
-        try {
-            val manager = getSystemService(Context.BLUETOOTH_SERVICE) as? android.bluetooth.BluetoothManager
-            val adapter = manager?.adapter
-            if (adapter == null || !adapter.isEnabled) return false
-            val a2dpState = adapter.getProfileConnectionState(BluetoothProfile.A2DP)
-            val headsetState = adapter.getProfileConnectionState(BluetoothProfile.HEADSET)
-            return a2dpState == BluetoothProfile.STATE_CONNECTED || headsetState == BluetoothProfile.STATE_CONNECTED
-        } catch (e: Exception) { return false }
-    }
-
-    private fun syncToUIState() { EarbudState.updateState(currentDeviceName, currentBatteryLevel) }
-
-    private fun saveToDisk() {
-        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit().putString("KEY_DEVICE_NAME", currentDeviceName).putInt("KEY_BATTERY_LEVEL", currentBatteryLevel).apply()
-        refreshWidget()
-    }
-
-    private fun refreshWidget() {
-        MainScope().launch {
-            try { NoteWidget().updateAll(applicationContext) } catch (e: Exception) { e.printStackTrace() }
+        fun sendBatteryUpdate(context: Context, deviceName: String, batteryLevel: Int): Boolean {
+            if (!BluetoothUtils.hasBluetoothConnectPermission(context)) return false
+            val intent = Intent(context, BatteryMonitorService::class.java).apply {
+                action = ACTION_UPDATE_BATTERY
+                putExtra(EXTRA_DEVICE_NAME, deviceName)
+                putExtra(EXTRA_BATTERY_LEVEL, batteryLevel)
+            }
+            return startForegroundSafely(context, intent)
         }
-    }
 
-
-    private fun loadFromDisk() {
-        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        currentDeviceName = prefs.getString("KEY_DEVICE_NAME", "") ?: ""
-        currentBatteryLevel = prefs.getInt("KEY_BATTERY_LEVEL", -1)
-    }
-
-    private fun showPlaceholderNotification() {
-        createNotificationChannel()
-        val builder = Notification.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_headset)
-            .setContentTitle("电子鱼缸")
-            .setContentText("正在后台运行...")
-            .setOngoing(true)
-            .setCategory(Notification.CATEGORY_SERVICE)
-            // 【修改点 2】：固定时间且关闭显示
-            .setWhen(serviceStartTime)
-            .setShowWhen(false)
-
-        startForeground(NOTIFICATION_ID, builder.build())
-    }
-
-    private fun updateNotification() {
-        try {
-            createNotificationChannel()
-            val intent = Intent(this, MainActivity::class.java)
-            val pendingIntent = PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE)
-
-            val title = if (currentBatteryLevel >= 0) "$currentBatteryLevel%" else "已连接"
-            val text = if (currentDeviceName.isNotEmpty()) currentDeviceName else "电子鱼缸"
-
-            val builder = Notification.Builder(this, CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_headset)
-                .setContentTitle(title)
-                .setContentText(text)
-                .setContentIntent(pendingIntent)
-                .setOngoing(true)
-                .setColor(Color.parseColor("#D0FFFF"))
-                .setCategory(Notification.CATEGORY_STATUS)
-                .setOnlyAlertOnce(true)
-                // 【修改点 3】：固定时间且关闭显示
-                .setWhen(serviceStartTime)
-                .setShowWhen(false)
-
-            try {
-                val setPromotedMethod = builder::class.java.getMethod("setRequestPromotedOngoing", Boolean::class.javaPrimitiveType)
-                setPromotedMethod.invoke(builder, true)
-            } catch (e: Exception) { e.printStackTrace() }
-
-            startForeground(NOTIFICATION_ID, builder.build())
-        } catch (e: Exception) { e.printStackTrace() }
-    }
-
-    private fun createNotificationChannel() {
-        // 保持 IMPORTANCE_MAX 以维持原有的“实时通知”体验
-        val channel = NotificationChannel(CHANNEL_ID, "电量监控(实时)", NotificationManager.IMPORTANCE_MAX).apply {
-            setShowBadge(true)
-            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+        fun forceRefresh(context: Context): Boolean {
+            if (!BluetoothUtils.hasBluetoothConnectPermission(context)) return false
+            val intent = Intent(context, BatteryMonitorService::class.java).apply {
+                action = ACTION_FORCE_REFRESH
+            }
+            return startForegroundSafely(context, intent)
         }
-        getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+
+        fun stop(context: Context) {
+            val appContext = context.applicationContext
+            appContext.stopService(Intent(appContext, BatteryMonitorService::class.java))
+            appContext.getSystemService(NotificationManager::class.java)
+                ?.cancel(LiveCapsuleNotifications.BATTERY_NOTIFICATION_ID)
+            FishTankRepository.clearEarbudState(appContext)
+        }
+
+        private fun startForegroundSafely(context: Context, intent: Intent): Boolean {
+            return try {
+                ContextCompat.startForegroundService(context.applicationContext, intent)
+                true
+            } catch (e: Exception) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && e is ForegroundServiceStartNotAllowedException) {
+                    Log.w(TAG, "Foreground service start blocked from background", e)
+                } else {
+                    Log.w(TAG, "Failed to start BatteryMonitorService", e)
+                }
+                false
+            }
+        }
     }
 }
