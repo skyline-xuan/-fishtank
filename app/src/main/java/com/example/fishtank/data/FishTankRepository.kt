@@ -6,6 +6,10 @@ import com.example.fishtank.widget.WidgetUpdater
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Base64
 
 enum class ThemeMode(val storedValue: Int, val label: String) {
     SYSTEM(0, "跟随系统"),
@@ -47,6 +51,69 @@ object CapsuleColorDefaults {
     }
 }
 
+data class NoteHistoryEntry(
+    val text: String,
+    val timestampMillis: Long
+)
+
+object NoteHistoryCodec {
+    const val MAX_HISTORY_SIZE = 12
+
+    private val timeOnlyFormatter = DateTimeFormatter.ofPattern("HH:mm")
+    private val monthDayTimeFormatter = DateTimeFormatter.ofPattern("MM/dd HH:mm")
+
+    fun encode(entries: List<NoteHistoryEntry>): String {
+        return entries.take(MAX_HISTORY_SIZE).joinToString("\n") { entry ->
+            val encodedText = Base64.getEncoder().encodeToString(entry.text.toByteArray(Charsets.UTF_8))
+            "${entry.timestampMillis}\t$encodedText"
+        }
+    }
+
+    fun decode(raw: String?): List<NoteHistoryEntry> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return raw.lineSequence()
+            .mapNotNull { line ->
+                val tabIndex = line.indexOf('\t')
+                if (tabIndex <= 0 || tabIndex >= line.lastIndex) return@mapNotNull null
+                val ts = line.substring(0, tabIndex).toLongOrNull() ?: return@mapNotNull null
+                val encoded = line.substring(tabIndex + 1)
+                val decoded = runCatching {
+                    String(Base64.getDecoder().decode(encoded), Charsets.UTF_8)
+                }.getOrNull()?.trim().orEmpty()
+                if (decoded.isEmpty()) return@mapNotNull null
+                NoteHistoryEntry(text = decoded, timestampMillis = ts)
+            }
+            .take(MAX_HISTORY_SIZE)
+            .toList()
+    }
+
+    fun record(
+        existing: List<NoteHistoryEntry>,
+        text: String,
+        nowMillis: Long = System.currentTimeMillis()
+    ): List<NoteHistoryEntry> {
+        val normalized = text.trim()
+        if (normalized.isEmpty()) return existing
+        val deduplicated = existing.filterNot { it.text == normalized }
+        return (listOf(NoteHistoryEntry(normalized, nowMillis)) + deduplicated).take(MAX_HISTORY_SIZE)
+    }
+
+    fun formatTimestamp(
+        timestampMillis: Long,
+        nowMillis: Long = System.currentTimeMillis(),
+        zoneId: ZoneId = ZoneId.systemDefault()
+    ): String {
+        val targetDateTime = Instant.ofEpochMilli(timestampMillis).atZone(zoneId)
+        val nowDate = Instant.ofEpochMilli(nowMillis).atZone(zoneId).toLocalDate()
+        val targetDate = targetDateTime.toLocalDate()
+        return when {
+            targetDate == nowDate -> targetDateTime.format(timeOnlyFormatter)
+            targetDate == nowDate.minusDays(1) -> "昨天 ${targetDateTime.format(timeOnlyFormatter)}"
+            else -> targetDateTime.format(monthDayTimeFormatter)
+        }
+    }
+}
+
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val ambientMotionEnabled: Boolean = true,
@@ -62,6 +129,7 @@ object FishTankRepository {
     const val KEY_BATTERY_LEVEL = "KEY_BATTERY_LEVEL"
     const val KEY_IS_CONNECTED = "KEY_IS_CONNECTED"
     const val KEY_NOTE = "KEY_NOTE"
+    const val KEY_NOTE_HISTORY = "KEY_NOTE_HISTORY"
     const val KEY_PROMOTED_HINT_DISMISSED = "KEY_PROMOTED_HINT_DISMISSED"
     const val KEY_THEME_MODE = "KEY_THEME_MODE"
     const val KEY_AMBIENT_MOTION = "KEY_AMBIENT_MOTION"
@@ -77,6 +145,9 @@ object FishTankRepository {
 
     private val _noteContent = MutableStateFlow("")
     val noteContent: StateFlow<String> = _noteContent.asStateFlow()
+
+    private val _noteHistory = MutableStateFlow<List<NoteHistoryEntry>>(emptyList())
+    val noteHistory: StateFlow<List<NoteHistoryEntry>> = _noteHistory.asStateFlow()
 
     private val _promotedHintDismissed = MutableStateFlow(false)
     val promotedHintDismissed: StateFlow<Boolean> = _promotedHintDismissed.asStateFlow()
@@ -100,7 +171,17 @@ object FishTankRepository {
                 deviceName = if (savedConnected) savedName else "",
                 batteryLevel = if (savedConnected) savedLevel else -1
             )
-            _noteContent.value = sp.getString(KEY_NOTE, "") ?: ""
+            val savedNote = (sp.getString(KEY_NOTE, "") ?: "").trim()
+            _noteContent.value = savedNote
+            val decodedHistory = NoteHistoryCodec.decode(sp.getString(KEY_NOTE_HISTORY, null))
+            val resolvedHistory = if (decodedHistory.isEmpty() && savedNote.isNotEmpty()) {
+                val seeded = listOf(NoteHistoryEntry(savedNote, System.currentTimeMillis()))
+                sp.edit().putString(KEY_NOTE_HISTORY, NoteHistoryCodec.encode(seeded)).apply()
+                seeded
+            } else {
+                decodedHistory
+            }
+            _noteHistory.value = resolvedHistory
             _promotedHintDismissed.value = sp.getBoolean(KEY_PROMOTED_HINT_DISMISSED, false)
             _appSettings.value = AppSettings(
                 themeMode = ThemeMode.fromStored(sp.getInt(KEY_THEME_MODE, ThemeMode.SYSTEM.storedValue)),
@@ -121,6 +202,16 @@ object FishTankRepository {
     fun readPersistedNote(context: Context): String {
         ensureInitialized(context)
         return _noteContent.value
+    }
+
+    fun readNoteHistory(context: Context): List<NoteHistoryEntry> {
+        ensureInitialized(context)
+        return _noteHistory.value
+    }
+
+    fun readAppSettings(context: Context): AppSettings {
+        ensureInitialized(context)
+        return _appSettings.value
     }
 
     fun readDisconnectDelayMillis(context: Context): Long {
@@ -181,13 +272,38 @@ object FishTankRepository {
         WidgetUpdater.requestUpdate(context)
     }
 
-    fun updateNote(context: Context, content: String) {
+    fun updateNote(context: Context, content: String, recordHistory: Boolean = true) {
         ensureInitialized(context)
         val normalized = content.trim()
         _noteContent.value = normalized
-        prefs(context).edit()
-            .putString(KEY_NOTE, normalized)
-            .apply()
+        val editor = prefs(context).edit().putString(KEY_NOTE, normalized)
+        if (normalized.isNotEmpty() && recordHistory) {
+            val nextHistory = NoteHistoryCodec.record(_noteHistory.value, normalized)
+            _noteHistory.value = nextHistory
+            editor.putString(KEY_NOTE_HISTORY, NoteHistoryCodec.encode(nextHistory))
+        }
+        editor.apply()
+        WidgetUpdater.requestUpdate(context)
+    }
+
+    fun deleteNoteHistoryEntry(context: Context, entry: NoteHistoryEntry) {
+        ensureInitialized(context)
+        val nextHistory = _noteHistory.value.filterNot {
+            it.timestampMillis == entry.timestampMillis && it.text == entry.text
+        }
+        if (nextHistory != _noteHistory.value) {
+            _noteHistory.value = nextHistory
+            prefs(context).edit()
+                .putString(KEY_NOTE_HISTORY, NoteHistoryCodec.encode(nextHistory))
+                .apply()
+            WidgetUpdater.requestUpdate(context)
+        }
+    }
+
+    fun clearNoteHistory(context: Context) {
+        ensureInitialized(context)
+        _noteHistory.value = emptyList()
+        prefs(context).edit().remove(KEY_NOTE_HISTORY).apply()
         WidgetUpdater.requestUpdate(context)
     }
 
@@ -203,6 +319,7 @@ object FishTankRepository {
         ensureInitialized(context)
         _appSettings.value = _appSettings.value.copy(themeMode = mode)
         prefs(context).edit().putInt(KEY_THEME_MODE, mode.storedValue).apply()
+        WidgetUpdater.requestUpdate(context)
     }
 
     fun setAmbientMotionEnabled(context: Context, enabled: Boolean) {
@@ -223,6 +340,7 @@ object FishTankRepository {
         val opaque = (0xFF shl 24) or (colorInt and 0x00FFFFFF)
         _appSettings.value = _appSettings.value.copy(batteryCapsuleColor = opaque)
         prefs(context).edit().putInt(KEY_BATTERY_CAPSULE_COLOR, opaque).apply()
+        WidgetUpdater.requestUpdate(context)
     }
 
     fun setNoteCapsuleColor(context: Context, colorInt: Int) {
@@ -230,5 +348,6 @@ object FishTankRepository {
         val opaque = (0xFF shl 24) or (colorInt and 0x00FFFFFF)
         _appSettings.value = _appSettings.value.copy(noteCapsuleColor = opaque)
         prefs(context).edit().putInt(KEY_NOTE_CAPSULE_COLOR, opaque).apply()
+        WidgetUpdater.requestUpdate(context)
     }
 }

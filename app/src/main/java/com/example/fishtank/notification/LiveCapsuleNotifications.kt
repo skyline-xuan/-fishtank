@@ -71,9 +71,10 @@ object LiveCapsuleNotifications {
             .setSmallIcon(R.drawable.ic_headset)
             .setContentTitle("电子鱼缸")
             .setContentText("正在检测蓝牙设备...")
-            .setContentIntent(createMainPendingIntent(context, requestCode = 100))
+            .setContentIntent(createMainPendingIntent(context, requestCode = 100, targetTab = 0))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setWhen(startTimeMillis)
             .setShowWhen(false)
@@ -95,11 +96,12 @@ object LiveCapsuleNotifications {
             .setSmallIcon(R.drawable.ic_headset)
             .setOngoing(true)
             .setRequestPromotedOngoing(true)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setContentTitle(title)
             .setContentText(text)
             .setShortCriticalText(shortText)
             .setColor(accentColor)
-            .setContentIntent(createMainPendingIntent(context, requestCode = 101))
+            .setContentIntent(createMainPendingIntent(context, requestCode = 101, targetTab = 0))
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setOnlyAlertOnce(true)
             .setWhen(startTimeMillis)
@@ -120,11 +122,12 @@ object LiveCapsuleNotifications {
             .setSmallIcon(R.drawable.ic_edit)
             .setOngoing(true)
             .setRequestPromotedOngoing(true)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setContentTitle("胶囊便签")
             .setContentText(content)
             .setShortCriticalText(shortText)
             .setColor(accentColor)
-            .setContentIntent(createMainPendingIntent(context, requestCode = 102))
+            .setContentIntent(createMainPendingIntent(context, requestCode = 102, targetTab = 1))
             .setStyle(NotificationCompat.BigTextStyle().bigText(content))
             .setOnlyAlertOnce(true)
             .setAutoCancel(false)
@@ -147,8 +150,14 @@ object LiveCapsuleNotifications {
         return singleLine.take(maxChars) + ".."
     }
 
-    private fun createMainPendingIntent(context: Context, requestCode: Int): PendingIntent {
+    private fun createMainPendingIntent(
+        context: Context,
+        requestCode: Int,
+        targetTab: Int = 0
+    ): PendingIntent {
         val intent = Intent(context, MainActivity::class.java).apply {
+            action = if (targetTab == 1) MainActivity.ACTION_OPEN_NOTE else MainActivity.ACTION_OPEN_MONITOR
+            putExtra(MainActivity.EXTRA_INITIAL_TAB, targetTab)
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
         return PendingIntent.getActivity(

@@ -1,3 +1,7 @@
 <resources>
     <string name="app_name">skyline</string>
+    <string name="widget_dashboard_label">耳机电量与便签历史</string>
+    <string name="widget_dashboard_desc">在桌面实时查看蓝牙耳机电量、置顶胶囊与历史便签</string>
+    <string name="widget_compact_label">耳机与便签（紧凑）</string>
+    <string name="widget_compact_desc">紧凑展示蓝牙耳机电量与最新便签历史，支持自由调整大小</string>
 </resources>

@@ -10,13 +10,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -58,11 +61,10 @@ import com.example.fishtank.data.AppSettings
 import com.example.fishtank.data.CapsuleColorDefaults
 import com.example.fishtank.data.ThemeMode
 import com.example.fishtank.ui.PermissionSummary
-import com.example.fishtank.ui.components.LiquidGlassSurface
+import com.example.fishtank.ui.components.AdaptiveLayoutSpec
+import com.example.fishtank.ui.components.LiquidGlassCard
 import com.example.fishtank.ui.components.PageHeader
 import com.example.fishtank.ui.components.UnifiedCardShape
-import com.example.fishtank.ui.components.UnifiedPageHorizontalPadding
-import com.kyant.backdrop.Backdrop
 import kotlin.math.roundToInt
 
 private enum class CustomColorTarget {
@@ -71,7 +73,7 @@ private enum class CustomColorTarget {
 
 @Composable
 fun SettingsScreen(
-    backdrop: Backdrop,
+    layoutSpec: AdaptiveLayoutSpec,
     settings: AppSettings,
     permissions: PermissionSummary,
     onThemeModeChange: (ThemeMode) -> Unit,
@@ -114,217 +116,337 @@ fun SettingsScreen(
         )
     }
 
-    LazyColumn(
+    val contentMaxWidth = if (layoutSpec.useTwoPaneLayout) 1100.dp else 640.dp
+
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .statusBarsPadding(),
-        contentPadding = PaddingValues(
-            start = UnifiedPageHorizontalPadding,
-            end = UnifiedPageHorizontalPadding,
-            top = 24.dp,
-            bottom = 120.dp
-        ),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
+            .statusBarsPadding()
+            .then(
+                if (layoutSpec.useSideRail) {
+                    Modifier.displayCutoutPadding().navigationBarsPadding()
+                } else {
+                    Modifier
+                }
+            ),
+        contentAlignment = Alignment.TopCenter
     ) {
-        item {
-            PageHeader(
-                title = "设置",
-                subtitle = "外观、胶囊配色与系统权限管理"
+        LazyColumn(
+            modifier = Modifier
+                .widthIn(max = contentMaxWidth)
+                .fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = layoutSpec.contentStartPadding,
+                end = layoutSpec.contentEndPadding,
+                top = layoutSpec.contentTopPadding,
+                bottom = if (layoutSpec.useSideRail) 36.dp else 120.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(18.dp)
+        ) {
+            item(key = "header") {
+                PageHeader(
+                    title = "设置",
+                    subtitle = "外观、胶囊配色与系统权限管理"
+                )
+            }
+
+            if (layoutSpec.useTwoPaneLayout) {
+                item(key = "tablet_two_column") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(20.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(18.dp)
+                        ) {
+                            AppearanceSettingsSection(
+                                settings = settings,
+                                onThemeModeChange = onThemeModeChange,
+                                onAmbientMotionChange = onAmbientMotionChange
+                            )
+                            CapsuleColorsSettingsSection(
+                                settings = settings,
+                                onBatteryCapsuleColorChange = onBatteryCapsuleColorChange,
+                                onNoteCapsuleColorChange = onNoteCapsuleColorChange,
+                                onEditBatteryCustom = { editingColorTarget = CustomColorTarget.BATTERY },
+                                onEditNoteCustom = { editingColorTarget = CustomColorTarget.NOTE }
+                            )
+                        }
+
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(18.dp)
+                        ) {
+                            MonitorWidgetSettingsSection(
+                                settings = settings,
+                                onDisconnectDelayChange = onDisconnectDelayChange,
+                                onRefreshWidgets = onRefreshWidgets
+                            )
+                            PermissionsSettingsSection(
+                                permissions = permissions,
+                                onOpenPromotedNotificationSettings = onOpenPromotedNotificationSettings,
+                                onOpenNotificationSettings = onOpenNotificationSettings,
+                                onOpenAppDetailsSettings = onOpenAppDetailsSettings
+                            )
+                            AboutSettingsSection()
+                        }
+                    }
+                }
+            } else {
+                item(key = "appearance") {
+                    AppearanceSettingsSection(
+                        settings = settings,
+                        onThemeModeChange = onThemeModeChange,
+                        onAmbientMotionChange = onAmbientMotionChange
+                    )
+                }
+
+                item(key = "capsule_colors") {
+                    CapsuleColorsSettingsSection(
+                        settings = settings,
+                        onBatteryCapsuleColorChange = onBatteryCapsuleColorChange,
+                        onNoteCapsuleColorChange = onNoteCapsuleColorChange,
+                        onEditBatteryCustom = { editingColorTarget = CustomColorTarget.BATTERY },
+                        onEditNoteCustom = { editingColorTarget = CustomColorTarget.NOTE }
+                    )
+                }
+
+                item(key = "monitor_widget") {
+                    MonitorWidgetSettingsSection(
+                        settings = settings,
+                        onDisconnectDelayChange = onDisconnectDelayChange,
+                        onRefreshWidgets = onRefreshWidgets
+                    )
+                }
+
+                item(key = "permissions") {
+                    PermissionsSettingsSection(
+                        permissions = permissions,
+                        onOpenPromotedNotificationSettings = onOpenPromotedNotificationSettings,
+                        onOpenNotificationSettings = onOpenNotificationSettings,
+                        onOpenAppDetailsSettings = onOpenAppDetailsSettings
+                    )
+                }
+
+                item(key = "about") {
+                    AboutSettingsSection()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppearanceSettingsSection(
+    settings: AppSettings,
+    onThemeModeChange: (ThemeMode) -> Unit,
+    onAmbientMotionChange: (Boolean) -> Unit
+) {
+    SettingsGroup(title = "外观与显示") {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp)
+        ) {
+            Text(
+                text = "主题模式",
+                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp),
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ThemeMode.entries.forEach { mode ->
+                    OptionChip(
+                        label = mode.label,
+                        selected = settings.themeMode == mode,
+                        onClick = { onThemeModeChange(mode) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+
+        SettingsDivider()
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onAmbientMotionChange(!settings.ambientMotionEnabled) }
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "流动水光背景",
+                    style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp),
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "关闭后使用极简静态渐变背景更省电",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Switch(
+                checked = settings.ambientMotionEnabled,
+                onCheckedChange = onAmbientMotionChange,
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = Color.White,
+                    checkedTrackColor = MaterialTheme.colorScheme.primary
+                )
             )
         }
+    }
+}
 
-        // Section 1: 外观与显示
-        item {
-            SettingsGroup(backdrop = backdrop, title = "外观与显示") {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp)
-                ) {
-                    Text(
-                        text = "主题模式",
-                        style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp),
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurface
+@Composable
+private fun CapsuleColorsSettingsSection(
+    settings: AppSettings,
+    onBatteryCapsuleColorChange: (Int) -> Unit,
+    onNoteCapsuleColorChange: (Int) -> Unit,
+    onEditBatteryCustom: () -> Unit,
+    onEditNoteCustom: () -> Unit
+) {
+    SettingsGroup(title = "实况通知颜色") {
+        CapsuleColorPickerBlock(
+            title = "蓝牙电量胶囊",
+            previewIcon = painterResource(id = R.drawable.ic_headset),
+            previewText = "88%",
+            selectedColor = settings.batteryCapsuleColor,
+            onSelectColor = onBatteryCapsuleColorChange,
+            onOpenCustomPicker = onEditBatteryCustom
+        )
+
+        SettingsDivider()
+
+        CapsuleColorPickerBlock(
+            title = "胶囊便签",
+            previewIcon = rememberVectorPainter(Icons.Default.Edit),
+            previewText = "便签",
+            selectedColor = settings.noteCapsuleColor,
+            onSelectColor = onNoteCapsuleColorChange,
+            onOpenCustomPicker = onEditNoteCustom
+        )
+    }
+}
+
+@Composable
+private fun MonitorWidgetSettingsSection(
+    settings: AppSettings,
+    onDisconnectDelayChange: (Int) -> Unit,
+    onRefreshWidgets: () -> Unit
+) {
+    SettingsGroup(title = "蓝牙监控与小组件") {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp)
+        ) {
+            Text(
+                text = "断开连接防抖延迟",
+                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp),
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = "蓝牙瞬断重连时保留胶囊，超时后再自动清除",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(3, 5, 10).forEach { seconds ->
+                    OptionChip(
+                        label = "${seconds} 秒",
+                        selected = settings.disconnectDelaySeconds == seconds,
+                        onClick = { onDisconnectDelayChange(seconds) },
+                        modifier = Modifier.weight(1f)
                     )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        ThemeMode.entries.forEach { mode ->
-                            OptionChip(
-                                label = mode.label,
-                                selected = settings.themeMode == mode,
-                                onClick = { onThemeModeChange(mode) },
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
                 }
-
-                SettingsDivider()
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onAmbientMotionChange(!settings.ambientMotionEnabled) }
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "流动水光背景",
-                            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp),
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = "关闭后使用极简静态渐变背景更省电",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Switch(
-                        checked = settings.ambientMotionEnabled,
-                        onCheckedChange = onAmbientMotionChange,
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = Color.White,
-                            checkedTrackColor = MaterialTheme.colorScheme.primary
-                        )
-                    )
-                }
             }
         }
 
-        // Section 2: 实况通知颜色自定义
-        item {
-            SettingsGroup(backdrop = backdrop, title = "实况通知颜色") {
-                CapsuleColorPickerBlock(
-                    title = "蓝牙电量胶囊",
-                    previewIcon = painterResource(id = R.drawable.ic_headset),
-                    previewText = "88%",
-                    selectedColor = settings.batteryCapsuleColor,
-                    onSelectColor = onBatteryCapsuleColorChange,
-                    onOpenCustomPicker = { editingColorTarget = CustomColorTarget.BATTERY }
-                )
+        SettingsDivider()
 
-                SettingsDivider()
+        SettingsActionRow(
+            title = "立即刷新桌面小组件",
+            subtitle = "手动同步当前耳机电量与胶囊便签内容",
+            trailingText = "刷新",
+            onClick = onRefreshWidgets
+        )
+    }
+}
 
-                CapsuleColorPickerBlock(
-                    title = "胶囊便签",
-                    previewIcon = rememberVectorPainter(Icons.Default.Edit),
-                    previewText = "便签",
-                    selectedColor = settings.noteCapsuleColor,
-                    onSelectColor = onNoteCapsuleColorChange,
-                    onOpenCustomPicker = { editingColorTarget = CustomColorTarget.NOTE }
-                )
-            }
-        }
+@Composable
+private fun PermissionsSettingsSection(
+    permissions: PermissionSummary,
+    onOpenPromotedNotificationSettings: () -> Unit,
+    onOpenNotificationSettings: () -> Unit,
+    onOpenAppDetailsSettings: () -> Unit
+) {
+    SettingsGroup(title = "实况通知与权限") {
+        SettingsActionRow(
+            title = "实况通知（实时窗）设置",
+            subtitle = "One UI 9 需在开发者选项开启“适用于所有应用的实时通知”",
+            trailingText = if (permissions.promotedNotificationsAllowed) "已允许" else "去设置",
+            trailingAccent = !permissions.promotedNotificationsAllowed,
+            onClick = onOpenPromotedNotificationSettings
+        )
 
-        // Section 3: 监控与小组件
-        item {
-            SettingsGroup(backdrop = backdrop, title = "蓝牙监控与小组件") {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp)
-                ) {
-                    Text(
-                        text = "断开连接防抖延迟",
-                        style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp),
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = "蓝牙瞬断重连时保留胶囊，超时后再自动清除",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        listOf(3, 5, 10).forEach { seconds ->
-                            OptionChip(
-                                label = "${seconds} 秒",
-                                selected = settings.disconnectDelaySeconds == seconds,
-                                onClick = { onDisconnectDelayChange(seconds) },
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
-                }
+        SettingsDivider()
 
-                SettingsDivider()
+        SettingsActionRow(
+            title = "通知权限",
+            subtitle = "用于显示状态栏电量与便签胶囊",
+            trailingText = if (permissions.notificationGranted) "已授权" else "未授权",
+            trailingAccent = !permissions.notificationGranted,
+            onClick = onOpenNotificationSettings
+        )
 
-                SettingsActionRow(
-                    title = "立即刷新桌面小组件",
-                    subtitle = "手动同步当前耳机电量与胶囊便签内容",
-                    trailingText = "刷新",
-                    onClick = onRefreshWidgets
-                )
-            }
-        }
+        SettingsDivider()
 
-        // Section 4: 系统权限与保活
-        item {
-            SettingsGroup(backdrop = backdrop, title = "实况通知与权限") {
-                SettingsActionRow(
-                    title = "实况通知（实时窗）设置",
-                    subtitle = "One UI 9 需在开发者选项开启“适用于所有应用的实时通知”",
-                    trailingText = if (permissions.promotedNotificationsAllowed) "已允许" else "去设置",
-                    trailingAccent = !permissions.promotedNotificationsAllowed,
-                    onClick = onOpenPromotedNotificationSettings
-                )
+        SettingsActionRow(
+            title = "附近设备（蓝牙）权限",
+            subtitle = "用于读取蓝牙耳机连接状态与实时电量",
+            trailingText = if (permissions.bluetoothGranted) "已授权" else "未授权",
+            trailingAccent = !permissions.bluetoothGranted,
+            onClick = onOpenAppDetailsSettings
+        )
 
-                SettingsDivider()
+        SettingsDivider()
 
-                SettingsActionRow(
-                    title = "通知权限",
-                    subtitle = "用于显示状态栏电量与便签胶囊",
-                    trailingText = if (permissions.notificationGranted) "已授权" else "未授权",
-                    trailingAccent = !permissions.notificationGranted,
-                    onClick = onOpenNotificationSettings
-                )
+        SettingsActionRow(
+            title = "电池与后台运行",
+            subtitle = "建议在应用详情中将电池设为“不受限制”防止断连",
+            trailingText = "前往",
+            onClick = onOpenAppDetailsSettings
+        )
+    }
+}
 
-                SettingsDivider()
-
-                SettingsActionRow(
-                    title = "附近设备（蓝牙）权限",
-                    subtitle = "用于读取蓝牙耳机连接状态与实时电量",
-                    trailingText = if (permissions.bluetoothGranted) "已授权" else "未授权",
-                    trailingAccent = !permissions.bluetoothGranted,
-                    onClick = onOpenAppDetailsSettings
-                )
-
-                SettingsDivider()
-
-                SettingsActionRow(
-                    title = "电池与后台运行",
-                    subtitle = "建议在应用详情中将电池设为“不受限制”防止断连",
-                    trailingText = "前往",
-                    onClick = onOpenAppDetailsSettings
-                )
-            }
-        }
-
-        // Section 5: 关于
-        item {
-            SettingsGroup(backdrop = backdrop, title = "关于") {
-                SettingsInfoRow(
-                    title = "电子鱼缸 (skyline)",
-                    value = "v1.0.0"
-                )
-                SettingsDivider()
-                SettingsInfoRow(
-                    title = "运行环境",
-                    value = "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})"
-                )
-            }
-        }
+@Composable
+private fun AboutSettingsSection() {
+    SettingsGroup(title = "关于") {
+        SettingsInfoRow(
+            title = "电子鱼缸 (skyline)",
+            value = "v1.0.1"
+        )
+        SettingsDivider()
+        SettingsInfoRow(
+            title = "运行环境",
+            value = "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})"
+        )
     }
 }
 
@@ -613,7 +735,6 @@ private fun RgbSliderRow(
 
 @Composable
 private fun SettingsGroup(
-    backdrop: Backdrop,
     title: String,
     content: @Composable () -> Unit
 ) {
@@ -625,13 +746,8 @@ private fun SettingsGroup(
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
             modifier = Modifier.padding(start = 8.dp, bottom = 8.dp)
         )
-        LiquidGlassSurface(
-            backdrop = backdrop,
+        LiquidGlassCard(
             shape = UnifiedCardShape,
-            blurRadius = 0.dp,
-            refractionHeight = 12.dp,
-            refractionAmount = 20.dp,
-            chromaticAberration = false,
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {

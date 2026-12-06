@@ -10,6 +10,9 @@ import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.MutatorMutex
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -35,6 +38,7 @@ internal fun pageSlideDurationMs(pageDistance: Int): Int =
 
 /**
  * Underdamped spring physics controller for the Liquid Glass floating bottom bar.
+ * Uses lightweight smoothed scalar velocity instead of launching per-frame coroutines.
  */
 internal class DampedDragAnimation(
     private val animationScope: CoroutineScope,
@@ -45,7 +49,7 @@ internal class DampedDragAnimation(
     val pressedScale: Float
 ) {
     private val dragFollowSpec = spring(1f, 950f, visibilityThreshold)
-    private val velocityAnimationSpec = spring(0.65f, 240f, visibilityThreshold * 10f)
+    private val velocitySettleSpec = spring(0.65f, 240f, visibilityThreshold * 10f)
     private val pressProgressAnimationSpec = spring(0.88f, 420f, 0.001f)
     private val scaleXAnimationSpec = spring(0.72f, 200f, 0.001f)
     private val scaleYAnimationSpec = spring(0.78f, 200f, 0.001f)
@@ -56,6 +60,9 @@ internal class DampedDragAnimation(
     private val scaleXAnimation = Animatable(initialScale, 0.001f)
     private val scaleYAnimation = Animatable(initialScale, 0.001f)
 
+    private var smoothedVelocity by mutableFloatStateOf(0f)
+    private var isTrackingVelocity = false
+
     private val mutatorMutex = MutatorMutex()
     private val velocityTracker = VelocityTracker()
 
@@ -64,10 +71,12 @@ internal class DampedDragAnimation(
     val pressProgress: Float get() = pressProgressAnimation.value
     val scaleX: Float get() = scaleXAnimation.value
     val scaleY: Float get() = scaleYAnimation.value
-    val velocity: Float get() = velocityAnimation.value
+    val velocity: Float get() = if (isTrackingVelocity) smoothedVelocity else velocityAnimation.value
 
     fun press() {
         velocityTracker.resetTracking()
+        smoothedVelocity = 0f
+        isTrackingVelocity = true
         animationScope.launch {
             launch { pressProgressAnimation.animateTo(1f, pressProgressAnimationSpec) }
             launch { scaleXAnimation.animateTo(pressedScale, scaleXAnimationSpec) }
@@ -85,11 +94,17 @@ internal class DampedDragAnimation(
                     .filter { abs(it - valueAnimation.targetValue) < threshold }
                     .first()
             }
+            isTrackingVelocity = false
             launch { pressProgressAnimation.animateTo(0f, pressProgressAnimationSpec) }
             launch { scaleXAnimation.animateTo(initialScale, scaleXAnimationSpec) }
             launch { scaleYAnimation.animateTo(initialScale, scaleYAnimationSpec) }
-            if (velocity != 0f) {
-                launch { velocityAnimation.animateTo(0f, velocityAnimationSpec) }
+            val currentVel = smoothedVelocity
+            smoothedVelocity = 0f
+            if (abs(currentVel) > 0.01f) {
+                launch {
+                    velocityAnimation.snapTo(currentVel)
+                    velocityAnimation.animateTo(0f, velocitySettleSpec)
+                }
             }
         }
     }
@@ -98,7 +113,7 @@ internal class DampedDragAnimation(
         val target = value.coerceIn(valueRange)
         animationScope.launch {
             valueAnimation.animateTo(target, dragFollowSpec) {
-                updateVelocity()
+                sampleVelocity()
             }
         }
     }
@@ -112,7 +127,7 @@ internal class DampedDragAnimation(
                 press()
                 launch {
                     valueAnimation.animateTo(target, spec) {
-                        updateVelocity()
+                        sampleVelocity()
                     }
                 }
                 release()
@@ -126,28 +141,28 @@ internal class DampedDragAnimation(
         animationScope.launch {
             launch {
                 valueAnimation.animateTo(target, spec) {
-                    updateVelocity()
+                    sampleVelocity()
                 }
             }
             release()
         }
     }
 
-    private fun updateVelocity() {
+    private fun sampleVelocity() {
         val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.001f)
         velocityTracker.addPosition(
             SystemClock.uptimeMillis(),
             Offset(value, 0f)
         )
-        val targetVelocity = velocityTracker.calculateVelocity().x / span
-        animationScope.launch {
-            velocityAnimation.animateTo(targetVelocity, velocityAnimationSpec)
-        }
+        val rawVelocity = (velocityTracker.calculateVelocity().x / span).fastCoerceIn(-12f, 12f)
+        // Low-pass filter in-place (zero coroutine allocations per frame)
+        smoothedVelocity += (rawVelocity - smoothedVelocity) * 0.28f
     }
 }
 
 /**
  * Interactive pointer-following specular glow over the glass bar (AGSL RuntimeShader on API 33+).
+ * Caches the ShaderBrush instance to avoid per-frame allocations.
  */
 internal class InteractiveHighlight(
     val animationScope: CoroutineScope,
@@ -181,6 +196,8 @@ half4 main(float2 coord) {
             null
         }
 
+    private val cachedShaderBrush: ShaderBrush? = shader?.let { ShaderBrush(it) }
+
     fun onPressStart(downPosition: Offset) {
         startPosition = downPosition
         animationScope.launch {
@@ -204,8 +221,11 @@ half4 main(float2 coord) {
 
     val modifier: Modifier = Modifier.drawWithContent {
         val progress = pressProgressAnimation.value
-        if (progress > 0f) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && shader != null) {
+        if (progress > 0.002f) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                shader != null &&
+                cachedShaderBrush != null
+            ) {
                 drawRect(
                     Color.White.copy(alpha = 0.07f * progress),
                     blendMode = BlendMode.Plus
@@ -220,7 +240,7 @@ half4 main(float2 coord) {
                     pos.y.fastCoerceIn(0f, size.height)
                 )
                 drawRect(
-                    ShaderBrush(shader),
+                    cachedShaderBrush,
                     blendMode = BlendMode.Plus
                 )
             } else {

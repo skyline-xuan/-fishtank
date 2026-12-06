@@ -4,34 +4,34 @@
 ![Android](https://img.shields.io/badge/Android-8.0%2B%20%7C%20One%20UI%209-3DDC84?logo=android&logoColor=white)
 ![Built with Google Antigravity](https://img.shields.io/badge/Built%20with-Google%20Antigravity%20(Gemini)-4285F4?logo=googlegemini&logoColor=white)
 
-一个使用 **100% 纯 Kotlin + Jetpack Compose** 编写的原生 Android 小工具应用，融合 **Liquid Glass（液态玻璃）** 视觉风格与 **Android 16+ / 三星 One UI 实况通知（Live Updates / 实时窗）** 能力，将蓝牙耳机电量与置顶便签直接固定在状态栏胶囊和桌面小组件中，减少反复下拉通知栏或切回 App 的打扰。
+一个使用 **100% 纯 Kotlin + Jetpack Compose** 编写的原生 Android 小工具应用，融合 **Liquid Glass（液态玻璃）** 视觉风格与 **Android 16+ / 三星 One UI 实况通知（Live Updates / 实时窗）** 能力，将蓝牙耳机电量、置顶便签与便签历史固定在状态栏胶囊和桌面小组件中，同时全面适配手机、折叠屏与平板大屏。
 
 ## 核心功能
 
 ### 1. 蓝牙耳机电量实时监控
-- 支持监听系统蓝牙连接/断开广播、电池电量变化广播，以及 `BluetoothHeadset` 厂商事件（如 `+IPHONEACCEV`）与反射电量兜底读取。
-- 前台服务常驻运行，自动将耳机连接状态、设备名称与电量实时同步到状态栏实况胶囊、应用主页和桌面小组件。
-- 支持 **断开连接防抖延迟**（3 秒 / 5 秒 / 10 秒可调），耳机瞬断重连时保留胶囊，避免频繁闪烁。
+- 支持监听系统蓝牙 A2DP / HFP / LE Audio 音频配置文件连接态、系统广播、`BluetoothHeadset` 厂商事件（如 `+IPHONEACCEV`）及反射电量兜底读取。
+- 支持 **跨设备切换自动断开清理** 与轻量后台状态巡检兜底：耳机切换至其他设备或关闭蓝牙时，经过防抖延迟（3 / 5 / 10 秒可调）后自动清除状态栏实况胶囊并同步刷新桌面小组件。
+- 启用 `FOREGROUND_SERVICE_IMMEDIATE`，连接与更新即时生效。
 
-### 2. 胶囊便签
-- 随时输入简短提醒并固定在状态栏实时窗胶囊与桌面小组件中，支持长内容自动截断适配状态栏胶囊宽度。
-- 便签内容持久化保存，一键发送或红色按钮清空内容并关闭常驻通知。
-- 针对软键盘弹出做了 `adjustResize` 与动态底部间距适配，输入时不遮挡内容与操作按钮。
+### 2. 胶囊便签与历史记录
+- 随时输入简短提醒并**零延迟秒出**固定到状态栏实况胶囊与桌面小组件，自动截断适配状态栏胶囊宽度。
+- 自动记录最近 **12 条便签历史及时间戳**（自动去重，点「清除内容」仅关闭置顶胶囊不丢历史）；支持在便签页点击历史记录一键回填、单条删除或一键清空。
+- 软键盘弹出采用 `adjustResize` + `derivedStateOf` 防抖适配，输入流畅无遮挡。
 
 ### 3. 实况通知自定义配色（设置页）
 - **蓝牙电量胶囊** 与 **胶囊便签** 支持独立自定义颜色。
 - 内置 8 款常用预设色，并提供状态栏迷你胶囊实时预览（自动按背景亮度切换深/浅文字）。
-- 支持自定义调色弹窗：提供 **R / G / B 滑块**、**`#RRGGBB` 十六进制色值输入** 与一键 **恢复默认**，修改后对正在运行的实况通知实时生效。
+- 支持自定义调色弹窗：提供 **R / G / B 滑块**、**`#RRGGBB` 十六进制色值输入** 与一键 **恢复默认**，修改后对正在运行的实况通知与桌面小组件实时生效。
 
-### 4. Liquid Glass 液态玻璃界面与动效
-- 基于原生 Compose 光学玻璃库 [`io.github.kyant0:backdrop`](https://github.com/Kyant0/AndroidLiquidGlass) 打造通透折射玻璃质感。
-- 悬浮式液态水滴底部导航栏（监控 / 便签 / 设置），支持点击与阻尼拖拽切换，搭配预热 `HorizontalPager` 与柔和 S 曲线页面切换动效。
+### 4. Liquid Glass 液态玻璃 UI 与平板/折叠屏自适应
+- 基于原生 Compose 光学玻璃库 [`io.github.kyant0:backdrop`](https://github.com/Kyant0/AndroidLiquidGlass) 打造通透折射玻璃质感，并对绘制期水光背景、大卡片与静止态着色器做了深度帧率优化（Release 开启 R8 裁剪后安装包约 **3.6 MB**）。
+- **手机竖屏（`< 600dp`）**：悬浮液态水滴底部导航栏 + `HorizontalPager` 柔和 S 曲线左右滑切。
+- **平板 / 折叠屏 / 横屏（`≥ 600dp`）**：底栏自动切换为**右下角悬浮竖向液态玻璃胶囊**（贴合右手拇指热区，支持点按与上下水滴拖拽 + `VerticalPager` 纵轴滑切）；宽屏（`≥ 840dp` 或横屏）自动启用监控双栏、类 iPad 便签与历史双栏、设置页 Bento 双栏布局。
 - 支持浅色 / 深色 / 跟随系统主题模式，以及「流动水光背景」节能开关。
 
 ### 5. Jetpack Glance 桌面小组件
-- `NoteWidget`：在桌面同步展示蓝牙耳机电量与胶囊便签内容。
-- `FishTankWidget`：轻量桌面鱼缸装饰小组件。
-- 支持在设置页一键手动刷新全部桌面小组件。
+- **耳机电量与便签历史**（4×2，支持自由缩放）与 **耳机与便签（紧凑）**（2×2，支持自由缩放）：响应式展示蓝牙耳机实时电量、置顶便签与最近 1~5 条便签历史，并自动跟随主题模式与自定义胶囊配色。
+- 支持分区点击直达（点上半部分进监控页、点下半部分进便签页），并内置 Android 12+ 真实布局预览图。
 
 ---
 
@@ -46,7 +46,7 @@
 | 桌面小组件 | Jetpack Glance `1.1.0` (`glance-appwidget` + `glance-material3`) |
 | 架构与状态 | Repository + `StateFlow` + `ViewModel` + `SharedPreferences` |
 | 后台能力 | `ForegroundService` (`connectedDevice` / `specialUse`) + `BroadcastReceiver` |
-| 构建环境 | Android Gradle Plugin `9.1.0` / `compileSdk 36` / `targetSdk 36` / `minSdk 26` |
+| 构建与优化 | AGP `9.1.0` / `compileSdk 36` / `targetSdk 36` / `minSdk 26` / Release R8 代码与资源裁剪 |
 
 ---
 
@@ -56,41 +56,43 @@
 fishtank/
 ├── app/
 │   ├── build.gradle.kts
+│   ├── proguard-rules.pro
 │   └── src/
 │       ├── main/
 │       │   ├── AndroidManifest.xml
 │       │   ├── java/com/example/fishtank/
 │       │   │   ├── bluetooth/
-│       │   │   │   └── BluetoothUtils.kt             # 蓝牙连接状态、电量与厂商事件解析
+│       │   │   │   └── BluetoothUtils.kt             # 蓝牙 A2DP/HFP/LE Audio 连接态与电量解析
 │       │   │   ├── data/
 │       │   │   │   ├── EarbudState.kt                # 耳机状态数据模型
-│       │   │   │   └── FishTankRepository.kt         # 状态流、设置项与自定义颜色持久化
+│       │   │   │   └── FishTankRepository.kt         # 状态流、便签历史、设置项与配色持久化
 │       │   │   ├── notification/
 │       │   │   │   └── LiveCapsuleNotifications.kt   # One UI / Android 16+ 实况胶囊通知构建
 │       │   │   ├── receiver/
-│       │   │   │   ├── BluetoothReceiver.kt          # 蓝牙广播接收入口
-│       │   │   │   └── FishTankReceiver.kt           # 鱼缸小组件广播接收器
+│       │   │   │   ├── BluetoothReceiver.kt          # 蓝牙状态与配置文件广播入口
+│       │   │   │   └── FishTankReceiver.kt           # 紧凑桌面小组件广播接收器
 │       │   │   ├── service/
-│       │   │   │   ├── BatteryMonitorService.kt      # 蓝牙电量监控前台服务与防抖处理
-│       │   │   │   └── NoteService.kt                # 胶囊便签前台服务
+│       │   │   │   ├── BatteryMonitorService.kt      # 蓝牙电量监控前台服务、防抖与连接巡检
+│       │   │   │   └── NoteService.kt                # 胶囊便签前台服务（零延迟直发）
 │       │   │   ├── ui/
-│       │   │   │   ├── MainActivity.kt               # 主入口、Pager 与液态玻璃底栏
+│       │   │   │   ├── MainActivity.kt               # 主入口、自适应底栏/右下侧栏与 Pager 容器
 │       │   │   │   ├── MainViewModel.kt              # 页面状态与设置项交互逻辑
 │       │   │   │   ├── components/
+│       │   │   │   │   ├── AdaptiveLayout.kt         # 手机/折叠屏/平板窗口断点与边距规格
 │       │   │   │   │   ├── DampedDragAnimation.kt    # 水滴阻尼弹簧与拖拽交互动画
-│       │   │   │   │   └── LiquidGlassComponents.kt  # 液态玻璃卡片、底栏、水光背景与按钮
+│       │   │   │   │   └── LiquidGlassComponents.kt  # 液态玻璃卡片、底栏、右下侧栏与水光背景
 │       │   │   │   ├── screens/
-│       │   │   │   │   ├── MonitorScreen.kt          # 监控页（电量玻璃球与服务控制）
-│       │   │   │   │   ├── NoteScreen.kt             # 胶囊便签编辑页
-│       │   │   │   │   └── SettingsScreen.kt         # 设置页（主题、防抖、配色与权限入口）
+│       │   │   │   │   ├── MonitorScreen.kt          # 监控页（支持平板双栏）
+│       │   │   │   │   ├── NoteScreen.kt             # 便签编辑与历史页（支持平板双栏）
+│       │   │   │   │   └── SettingsScreen.kt         # 设置页（支持平板 Bento 双栏与调色弹窗）
 │       │   │   │   └── theme/                        # 颜色、排版与主题配置
 │       │   │   └── widget/
-│       │   │       ├── FishTankWidget.kt             # 鱼缸桌面小组件
-│       │   │       ├── NoteWidget.kt                 # 电量与便签桌面小组件
+│       │   │       ├── FishTankWidget.kt             # 紧凑版电量与便签历史小组件
+│       │   │       ├── NoteWidget.kt                 # 完整版电量与便签历史小组件
 │       │   │       └── WidgetUpdater.kt              # Glance 小组件统一刷新工具
-│       │   └── res/                                  # 图标资源与小组件 XML 配置
+│       │   └── res/                                  # 图标资源、小组件预览布局与 XML 配置
 │       └── test/java/com/example/fishtank/
-│           └── FishTankLogicTest.kt                  # 蓝牙电量、文本截断与色值解析单元测试
+│           └── FishTankLogicTest.kt                  # 蓝牙、便签历史、色值与平板断点单元测试
 ├── gradle/
 │   └── libs.versions.toml
 ├── build.gradle.kts
@@ -117,6 +119,9 @@ fishtank/
 
 # 构建 Debug APK
 ./gradlew :app:assembleDebug
+
+# 构建 R8 优化版 Release APK
+./gradlew :app:assembleRelease
 ```
 
 > 说明：为兼容已有安装包覆盖升级与桌面小组件数据保留，当前 `applicationId` 保持为 `com.example.myapplication2`，代码包名与命名空间已统一为 `com.example.fishtank`。
@@ -133,5 +138,5 @@ fishtank/
 
 ## 致谢
 
-- **AI 协作开发**：本项目由 [Google Antigravity](https://github.com/google-antigravity)（基于 Google Gemini）辅助完成架构重构、One UI 9 实况通知适配、液态玻璃界面与功能迭代。
+- **AI 协作开发**：本项目由 [Google Antigravity](https://github.com/google-antigravity)（基于 Google Gemini）辅助完成架构重构、One UI 9 实况通知适配、液态玻璃界面、性能优化与平板自适应迭代。
 - **液态玻璃视觉灵感与组件**：感谢 [`Kyant0/AndroidLiquidGlass`](https://github.com/Kyant0/AndroidLiquidGlass)（`backdrop`）以及 `FlClash`（`prism_ui`）提供的液态玻璃交互与动效参考。

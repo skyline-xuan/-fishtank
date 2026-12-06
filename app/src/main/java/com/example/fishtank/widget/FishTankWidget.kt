@@ -1,32 +1,30 @@
 package com.example.fishtank.widget
 
 import android.content.Context
-import androidx.compose.ui.unit.dp
 import androidx.glance.GlanceId
-import androidx.glance.GlanceModifier
-import androidx.glance.Image
-import androidx.glance.ImageProvider
 import androidx.glance.appwidget.GlanceAppWidget
+import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.provideContent
-import androidx.glance.layout.Alignment
-import androidx.glance.layout.Box
-import androidx.glance.layout.fillMaxSize
-import androidx.glance.layout.size
-import com.example.fishtank.R
+import com.example.fishtank.data.FishTankRepository
 
 class FishTankWidget : GlanceAppWidget() {
+
+    override val sizeMode: SizeMode = SizeMode.Exact
+
     override suspend fun provideGlance(context: Context, id: GlanceId) {
+        val earbudState = FishTankRepository.readPersistedEarbudState(context)
+        val activeNote = FishTankRepository.readPersistedNote(context)
+        val noteHistory = FishTankRepository.readNoteHistory(context)
+        val settings = FishTankRepository.readAppSettings(context)
+
         provideContent {
-            Box(
-                modifier = GlanceModifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
-            ) {
-                Image(
-                    provider = ImageProvider(R.drawable.fish_icon),
-                    contentDescription = "Fish",
-                    modifier = GlanceModifier.size(200.dp)
-                )
-            }
+            FishTankDashboardWidgetContent(
+                context = context,
+                earbudState = earbudState,
+                activeNote = activeNote,
+                noteHistory = noteHistory,
+                settings = settings
+            )
         }
     }
 }

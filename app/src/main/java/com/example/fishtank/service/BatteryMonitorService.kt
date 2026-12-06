@@ -5,8 +5,11 @@ import android.app.ForegroundServiceStartNotAllowedException
 import android.app.Notification
 import android.app.NotificationManager
 import android.app.Service
+import android.bluetooth.BluetoothA2dp
+import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothHeadset
+import android.bluetooth.BluetoothLeAudio
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
 import android.content.BroadcastReceiver
@@ -28,6 +31,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 class BatteryMonitorService : Service() {
@@ -40,9 +44,12 @@ class BatteryMonitorService : Service() {
     private var activeDevice: BluetoothDevice? = null
     private var baseReceiverRegistered = false
     private var atReceiverRegistered = false
+    private var disconnectPending = false
 
     private val disconnectRunnable = Runnable {
+        disconnectPending = false
         if (!BluetoothUtils.isAudioBluetoothConnected(this)) {
+            Log.i(TAG, "蓝牙音频已断开，自动清理实况通知")
             performFullShutdown()
         }
     }
@@ -59,6 +66,8 @@ class BatteryMonitorService : Service() {
             if (target != null) {
                 activeDevice = target
                 refreshFromDevice(target, triggerAtQuery = true)
+            } else if (!BluetoothUtils.isAudioBluetoothConnected(this@BatteryMonitorService)) {
+                scheduleDisconnectCheck(resetIfPending = false)
             }
         }
 
@@ -72,30 +81,85 @@ class BatteryMonitorService : Service() {
     private val baseReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             val action = intent?.action ?: return
+
+            if (action == BluetoothAdapter.ACTION_STATE_CHANGED) {
+                val adapterState = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)
+                if (adapterState == BluetoothAdapter.STATE_TURNING_OFF || adapterState == BluetoothAdapter.STATE_OFF) {
+                    Log.i(TAG, "蓝牙已关闭，立即清理实况通知")
+                    cancelPendingDisconnect()
+                    performFullShutdown()
+                }
+                return
+            }
+
+            if (action == BluetoothAdapter.ACTION_CONNECTION_STATE_CHANGED) {
+                val connState = intent.getIntExtra(
+                    BluetoothAdapter.EXTRA_CONNECTION_STATE,
+                    BluetoothAdapter.STATE_DISCONNECTED
+                )
+                if (connState == BluetoothAdapter.STATE_DISCONNECTED) {
+                    scheduleDisconnectCheck(resetIfPending = true)
+                }
+                return
+            }
+
+            if (action == BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED ||
+                action == BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED ||
+                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    action == BluetoothLeAudio.ACTION_LE_AUDIO_CONNECTION_STATE_CHANGED)
+            ) {
+                val profileState = intent.getIntExtra(
+                    BluetoothProfile.EXTRA_STATE,
+                    BluetoothProfile.STATE_DISCONNECTED
+                )
+                val device = BluetoothUtils.getParcelableDevice(intent)
+                when (profileState) {
+                    BluetoothProfile.STATE_CONNECTED -> {
+                        cancelPendingDisconnect()
+                        if (device != null) {
+                            activeDevice = device
+                            val isHeadsetProfile = action == BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED
+                            refreshFromDevice(device, triggerAtQuery = isHeadsetProfile)
+                        }
+                    }
+
+                    BluetoothProfile.STATE_DISCONNECTED -> {
+                        clearActiveDeviceIfMatches(device)
+                        scheduleDisconnectCheck(resetIfPending = true)
+                    }
+                }
+                return
+            }
+
             val device = BluetoothUtils.getParcelableDevice(intent) ?: return
-            if (!BluetoothUtils.isAudioDevice(this@BatteryMonitorService, device)) return
 
             when (action) {
+                BluetoothDevice.ACTION_ACL_DISCONNECTED -> {
+                    // Do not filter disconnect events by bluetoothClass; dual-mode / BLE earbuds
+                    // (e.g. Galaxy Buds switching devices) may report uncategorized class on disconnect.
+                    clearActiveDeviceIfMatches(device)
+                    scheduleDisconnectCheck(resetIfPending = true)
+                }
+
                 BluetoothDevice.ACTION_ACL_CONNECTED -> {
-                    handler.removeCallbacks(disconnectRunnable)
+                    if (!BluetoothUtils.isAudioDevice(this@BatteryMonitorService, device)) return
+                    cancelPendingDisconnect()
                     activeDevice = device
                     refreshFromDevice(device, triggerAtQuery = false)
                     handler.postDelayed({ sendIPhoneHack(device) }, 1500L)
                 }
 
-                BluetoothDevice.ACTION_ACL_DISCONNECTED -> {
-                    handler.removeCallbacks(disconnectRunnable)
-                    val delayMs = FishTankRepository.readDisconnectDelayMillis(this@BatteryMonitorService)
-                    handler.postDelayed(disconnectRunnable, delayMs)
-                }
-
                 BluetoothUtils.ACTION_BATTERY_LEVEL_CHANGED -> {
                     val level = intent.getIntExtra(BluetoothUtils.EXTRA_BATTERY_LEVEL, -1)
                     if (level in 0..100) {
-                        handler.removeCallbacks(disconnectRunnable)
+                        if (!BluetoothUtils.isAudioDevice(this@BatteryMonitorService, device)) return
+                        cancelPendingDisconnect()
                         activeDevice = device
                         val name = BluetoothUtils.getDeviceDisplayName(this@BatteryMonitorService, device)
                         updateBatteryInfo(name, level)
+                    } else if (level < 0 && !BluetoothUtils.isAudioBluetoothConnected(this@BatteryMonitorService)) {
+                        clearActiveDeviceIfMatches(device)
+                        scheduleDisconnectCheck(resetIfPending = true)
                     }
                 }
             }
@@ -114,6 +178,7 @@ class BatteryMonitorService : Service() {
             val realLevel = BluetoothUtils.parseIphoneAccevBattery(args) ?: return
 
             Log.i(TAG, "收到 AT 电量: $realLevel%")
+            cancelPendingDisconnect()
             activeDevice = device
             val name = BluetoothUtils.getDeviceDisplayName(this@BatteryMonitorService, device)
             updateBatteryInfo(name, realLevel)
@@ -139,6 +204,7 @@ class BatteryMonitorService : Service() {
         }
 
         registerBluetoothReceivers()
+        startConnectionWatchdog()
 
         val adapter = (getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
         adapter?.getProfileProxy(this, profileListener, BluetoothProfile.HEADSET)
@@ -149,20 +215,21 @@ class BatteryMonitorService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP_ALL, ACTION_CLEAR_BATTERY -> {
-                handler.removeCallbacks(disconnectRunnable)
+                cancelPendingDisconnect()
                 performFullShutdown()
                 return START_NOT_STICKY
             }
         }
 
         if (!BluetoothUtils.hasBluetoothConnectPermission(this) || !BluetoothUtils.isAudioBluetoothConnected(this)) {
+            cancelPendingDisconnect()
             performFullShutdown()
             return START_NOT_STICKY
         }
 
         when (intent?.action) {
             ACTION_UPDATE_BATTERY -> {
-                handler.removeCallbacks(disconnectRunnable)
+                cancelPendingDisconnect()
                 val name = intent.getStringExtra(EXTRA_DEVICE_NAME)
                 val level = intent.getIntExtra(EXTRA_BATTERY_LEVEL, -1)
                 FishTankRepository.updateEarbudState(
@@ -200,6 +267,7 @@ class BatteryMonitorService : Service() {
 
     override fun onDestroy() {
         isRunning = false
+        disconnectPending = false
         handler.removeCallbacksAndMessages(null)
         serviceScope.cancel()
 
@@ -225,6 +293,13 @@ class BatteryMonitorService : Service() {
 
     private fun registerBluetoothReceivers() {
         val baseFilter = IntentFilter().apply {
+            addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
+            addAction(BluetoothAdapter.ACTION_CONNECTION_STATE_CHANGED)
+            addAction(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED)
+            addAction(BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                addAction(BluetoothLeAudio.ACTION_LE_AUDIO_CONNECTION_STATE_CHANGED)
+            }
             addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
             addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
             addAction(BluetoothUtils.ACTION_BATTERY_LEVEL_CHANGED)
@@ -239,16 +314,66 @@ class BatteryMonitorService : Service() {
         atReceiverRegistered = true
     }
 
+    /**
+     * Lightweight fallback watchdog: if vendor seamless auto-switch (e.g. Samsung Galaxy Buds
+     * switching to another phone/tablet) tears down audio profiles without emitting a clean
+     * third-party broadcast, this guarantees the stale live notification is cleared within seconds.
+     */
+    private fun startConnectionWatchdog() {
+        serviceScope.launch {
+            while (isActive) {
+                delay(CONNECTION_WATCHDOG_INTERVAL_MS)
+                if (!BluetoothUtils.hasBluetoothConnectPermission(this@BatteryMonitorService) ||
+                    !BluetoothUtils.isAudioBluetoothConnected(this@BatteryMonitorService)
+                ) {
+                    scheduleDisconnectCheck(resetIfPending = false)
+                }
+            }
+        }
+    }
+
+    private fun scheduleDisconnectCheck(resetIfPending: Boolean) {
+        if (disconnectPending && !resetIfPending) return
+        handler.removeCallbacks(disconnectRunnable)
+        disconnectPending = true
+        val delayMs = FishTankRepository.readDisconnectDelayMillis(this)
+        handler.postDelayed(disconnectRunnable, delayMs)
+    }
+
+    private fun cancelPendingDisconnect() {
+        handler.removeCallbacks(disconnectRunnable)
+        disconnectPending = false
+    }
+
+    private fun clearActiveDeviceIfMatches(device: BluetoothDevice?) {
+        if (device == null) return
+        if (activeDevice?.address == device.address) {
+            activeDevice = null
+        }
+    }
+
     @SuppressLint("MissingPermission")
     private fun resolveActiveDevice(headset: BluetoothHeadset?): BluetoothDevice? {
-        activeDevice?.let { return it }
-        if (headset == null || !BluetoothUtils.hasBluetoothConnectPermission(this)) return null
-        return try {
-            val connected = headset.connectedDevices
-            connected.firstOrNull { BluetoothUtils.isAudioDevice(this, it) } ?: connected.firstOrNull()
-        } catch (_: Exception) {
-            null
+        if (!BluetoothUtils.hasBluetoothConnectPermission(this)) return null
+        if (headset != null) {
+            val connected = try {
+                headset.connectedDevices
+            } catch (_: Exception) {
+                emptyList()
+            }
+            if (connected.isNotEmpty()) {
+                val current = activeDevice
+                if (current != null && connected.any { it.address == current.address }) {
+                    return current
+                }
+                return connected.firstOrNull { BluetoothUtils.isAudioDevice(this, it) } ?: connected.first()
+            }
+            if (!BluetoothUtils.isAudioBluetoothConnected(this)) {
+                activeDevice = null
+                return null
+            }
         }
+        return activeDevice
     }
 
     private fun refreshFromDevice(device: BluetoothDevice, triggerAtQuery: Boolean) {
@@ -307,6 +432,8 @@ class BatteryMonitorService : Service() {
     }
 
     private fun performFullShutdown() {
+        disconnectPending = false
+        activeDevice = null
         try {
             val manager = getSystemService(NotificationManager::class.java)
             manager?.cancel(LiveCapsuleNotifications.BATTERY_NOTIFICATION_ID)
@@ -335,7 +462,7 @@ class BatteryMonitorService : Service() {
 
     companion object {
         private const val TAG = "BatteryMonitorService"
-        private const val DISCONNECT_GRACE_MS = 5000L
+        private const val CONNECTION_WATCHDOG_INTERVAL_MS = 8_000L
 
         const val ACTION_START = "com.example.fishtank.action.START_BATTERY_MONITOR"
         const val ACTION_UPDATE_BATTERY = "com.example.fishtank.action.UPDATE_BATTERY"

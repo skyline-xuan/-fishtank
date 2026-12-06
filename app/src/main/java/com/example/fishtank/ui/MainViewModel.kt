@@ -10,6 +10,7 @@ import com.example.fishtank.bluetooth.BluetoothUtils
 import com.example.fishtank.data.AppSettings
 import com.example.fishtank.data.EarbudState
 import com.example.fishtank.data.FishTankRepository
+import com.example.fishtank.data.NoteHistoryEntry
 import com.example.fishtank.data.ThemeMode
 import com.example.fishtank.notification.LiveCapsuleNotifications
 import com.example.fishtank.service.BatteryMonitorService
@@ -31,6 +32,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val earbudState: StateFlow<EarbudState> = FishTankRepository.earbudState
     val noteContent: StateFlow<String> = FishTankRepository.noteContent
+    val noteHistory: StateFlow<List<NoteHistoryEntry>> = FishTankRepository.noteHistory
     val promotedHintDismissed: StateFlow<Boolean> = FishTankRepository.promotedHintDismissed
     val appSettings: StateFlow<AppSettings> = FishTankRepository.appSettings
 
@@ -60,11 +62,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             promotedNotificationsAllowed = promotedAllowed
         )
 
-        if (btGranted &&
-            !BluetoothUtils.isAudioBluetoothConnected(appContext) &&
-            !BatteryMonitorService.isRunning
-        ) {
-            if (FishTankRepository.earbudState.value.isConnected) {
+        if (btGranted && !BluetoothUtils.isAudioBluetoothConnected(appContext)) {
+            if (BatteryMonitorService.isRunning) {
+                BatteryMonitorService.stop(appContext)
+            } else if (FishTankRepository.earbudState.value.isConnected) {
                 FishTankRepository.clearEarbudState(appContext)
             }
         }
@@ -121,6 +122,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun clearNote(): String {
         NoteService.clearNote(appContext)
         return "便签已清除"
+    }
+
+    fun deleteNoteHistoryEntry(entry: NoteHistoryEntry) {
+        FishTankRepository.deleteNoteHistoryEntry(appContext, entry)
+    }
+
+    fun clearNoteHistory(): String {
+        FishTankRepository.clearNoteHistory(appContext)
+        return "历史记录已清空"
     }
 
     fun dismissPromotedHint() {

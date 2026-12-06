@@ -82,6 +82,16 @@ object BluetoothUtils {
         }
     }
 
+    fun isAnyAudioProfileConnected(
+        a2dpState: Int,
+        headsetState: Int,
+        leAudioState: Int = BluetoothProfile.STATE_DISCONNECTED
+    ): Boolean {
+        return a2dpState == BluetoothProfile.STATE_CONNECTED ||
+            headsetState == BluetoothProfile.STATE_CONNECTED ||
+            leAudioState == BluetoothProfile.STATE_CONNECTED
+    }
+
     @SuppressLint("MissingPermission")
     fun isAudioBluetoothConnected(context: Context): Boolean {
         if (!hasBluetoothConnectPermission(context)) return false
@@ -91,7 +101,12 @@ object BluetoothUtils {
             if (adapter == null || !adapter.isEnabled) return false
             val a2dpState = adapter.getProfileConnectionState(BluetoothProfile.A2DP)
             val headsetState = adapter.getProfileConnectionState(BluetoothProfile.HEADSET)
-            a2dpState == BluetoothProfile.STATE_CONNECTED || headsetState == BluetoothProfile.STATE_CONNECTED
+            val leAudioState = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                adapter.getProfileConnectionState(BluetoothProfile.LE_AUDIO)
+            } else {
+                BluetoothProfile.STATE_DISCONNECTED
+            }
+            isAnyAudioProfileConnected(a2dpState, headsetState, leAudioState)
         } catch (_: Exception) {
             false
         }

@@ -20,6 +20,11 @@ object WidgetUpdater {
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to update NoteWidget", e)
             }
+            try {
+                FishTankWidget().updateAll(appContext)
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to update FishTankWidget", e)
+            }
         }
     }
 }
