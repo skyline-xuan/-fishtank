@@ -133,6 +133,7 @@ fishtank/
 - `POST_NOTIFICATIONS` / `POST_PROMOTED_NOTIFICATIONS`：展示常驻通知与 Android 16+ 实况胶囊通知
 - `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_CONNECTED_DEVICE` / `FOREGROUND_SERVICE_SPECIAL_USE`：维持蓝牙电量监控与便签前台服务
 - `BLUETOOTH_CONNECT`（及 Android 11 以下兼容权限 `BLUETOOTH`、`BLUETOOTH_ADMIN`）：读取已连接蓝牙耳机名称与实时电量
+- `RECEIVE_BOOT_COMPLETED`：设备重启或应用覆盖更新后自动恢复已置顶的便签与蓝牙电量监控服务
 
 ---
 

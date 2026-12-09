@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Application
 import android.content.pm.PackageManager
 import android.os.Build
+import androidx.compose.runtime.Immutable
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import com.example.fishtank.bluetooth.BluetoothUtils
@@ -20,6 +21,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+@Immutable
 data class PermissionSummary(
     val notificationGranted: Boolean = true,
     val bluetoothGranted: Boolean = true,
@@ -35,6 +37,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val noteHistory: StateFlow<List<NoteHistoryEntry>> = FishTankRepository.noteHistory
     val promotedHintDismissed: StateFlow<Boolean> = FishTankRepository.promotedHintDismissed
     val appSettings: StateFlow<AppSettings> = FishTankRepository.appSettings
+    val themeMode: StateFlow<ThemeMode> = FishTankRepository.themeMode
+    val ambientMotionEnabled: StateFlow<Boolean> = FishTankRepository.ambientMotionEnabled
 
     private val _permissionSummary = MutableStateFlow(PermissionSummary())
     val permissionSummary: StateFlow<PermissionSummary> = _permissionSummary.asStateFlow()
@@ -62,11 +66,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             promotedNotificationsAllowed = promotedAllowed
         )
 
-        if (btGranted && !BluetoothUtils.isAudioBluetoothConnected(appContext)) {
-            if (BatteryMonitorService.isRunning) {
-                BatteryMonitorService.stop(appContext)
-            } else if (FishTankRepository.earbudState.value.isConnected) {
-                FishTankRepository.clearEarbudState(appContext)
+        if (btGranted) {
+            if (!BluetoothUtils.isAudioBluetoothConnected(appContext)) {
+                if (BatteryMonitorService.isRunning) {
+                    BatteryMonitorService.stop(appContext, userInitiated = false)
+                } else if (FishTankRepository.earbudState.value.isConnected) {
+                    FishTankRepository.clearEarbudState(appContext)
+                }
+            } else if (!BatteryMonitorService.isRunning &&
+                !FishTankRepository.isUserManuallyStopped(appContext)
+            ) {
+                // Auto-heal: earbuds are actively connected and user did not manually stop monitoring
+                BatteryMonitorService.start(appContext)
             }
         }
     }
@@ -87,7 +98,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun stopMonitorService(): String {
-        BatteryMonitorService.stop(appContext)
+        BatteryMonitorService.stop(appContext, userInitiated = true)
         return "监控服务已关闭"
     }
 
@@ -160,7 +171,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun refreshWidgets(): String {
-        WidgetUpdater.requestUpdate(appContext)
+        WidgetUpdater.requestUpdate(appContext, immediate = true)
         return "已触发桌面小组件刷新"
     }
 }

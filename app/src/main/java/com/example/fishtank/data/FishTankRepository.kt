@@ -2,6 +2,7 @@ package com.example.fishtank.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.compose.runtime.Immutable
 import com.example.fishtank.widget.WidgetUpdater
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -51,6 +52,7 @@ object CapsuleColorDefaults {
     }
 }
 
+@Immutable
 data class NoteHistoryEntry(
     val text: String,
     val timestampMillis: Long
@@ -114,6 +116,7 @@ object NoteHistoryCodec {
     }
 }
 
+@Immutable
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val ambientMotionEnabled: Boolean = true,
@@ -136,6 +139,7 @@ object FishTankRepository {
     const val KEY_DISCONNECT_DELAY_SEC = "KEY_DISCONNECT_DELAY_SEC"
     const val KEY_BATTERY_CAPSULE_COLOR = "KEY_BATTERY_CAPSULE_COLOR"
     const val KEY_NOTE_CAPSULE_COLOR = "KEY_NOTE_CAPSULE_COLOR"
+    const val KEY_USER_MANUALLY_STOPPED = "KEY_USER_MANUALLY_STOPPED"
 
     @Volatile
     private var initialized = false
@@ -154,6 +158,15 @@ object FishTankRepository {
 
     private val _appSettings = MutableStateFlow(AppSettings())
     val appSettings: StateFlow<AppSettings> = _appSettings.asStateFlow()
+
+    private val _themeMode = MutableStateFlow(ThemeMode.SYSTEM)
+    val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
+
+    private val _ambientMotionEnabled = MutableStateFlow(true)
+    val ambientMotionEnabled: StateFlow<Boolean> = _ambientMotionEnabled.asStateFlow()
+
+    @Volatile
+    private var userManuallyStopped = false
 
     private fun prefs(context: Context): SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -183,9 +196,14 @@ object FishTankRepository {
             }
             _noteHistory.value = resolvedHistory
             _promotedHintDismissed.value = sp.getBoolean(KEY_PROMOTED_HINT_DISMISSED, false)
+            val loadedThemeMode = ThemeMode.fromStored(sp.getInt(KEY_THEME_MODE, ThemeMode.SYSTEM.storedValue))
+            val loadedAmbientMotion = sp.getBoolean(KEY_AMBIENT_MOTION, true)
+            _themeMode.value = loadedThemeMode
+            _ambientMotionEnabled.value = loadedAmbientMotion
+            userManuallyStopped = sp.getBoolean(KEY_USER_MANUALLY_STOPPED, false)
             _appSettings.value = AppSettings(
-                themeMode = ThemeMode.fromStored(sp.getInt(KEY_THEME_MODE, ThemeMode.SYSTEM.storedValue)),
-                ambientMotionEnabled = sp.getBoolean(KEY_AMBIENT_MOTION, true),
+                themeMode = loadedThemeMode,
+                ambientMotionEnabled = loadedAmbientMotion,
                 disconnectDelaySeconds = sp.getInt(KEY_DISCONNECT_DELAY_SEC, 5).coerceIn(3, 15),
                 batteryCapsuleColor = sp.getInt(KEY_BATTERY_CAPSULE_COLOR, CapsuleColorDefaults.DEFAULT_BATTERY_COLOR),
                 noteCapsuleColor = sp.getInt(KEY_NOTE_CAPSULE_COLOR, CapsuleColorDefaults.DEFAULT_NOTE_COLOR)
@@ -315,8 +333,21 @@ object FishTankRepository {
             .apply()
     }
 
+    fun isUserManuallyStopped(context: Context): Boolean {
+        ensureInitialized(context)
+        return userManuallyStopped
+    }
+
+    fun setUserManuallyStopped(context: Context, stopped: Boolean) {
+        ensureInitialized(context)
+        if (userManuallyStopped == stopped) return
+        userManuallyStopped = stopped
+        prefs(context).edit().putBoolean(KEY_USER_MANUALLY_STOPPED, stopped).apply()
+    }
+
     fun setThemeMode(context: Context, mode: ThemeMode) {
         ensureInitialized(context)
+        _themeMode.value = mode
         _appSettings.value = _appSettings.value.copy(themeMode = mode)
         prefs(context).edit().putInt(KEY_THEME_MODE, mode.storedValue).apply()
         WidgetUpdater.requestUpdate(context)
@@ -324,6 +355,7 @@ object FishTankRepository {
 
     fun setAmbientMotionEnabled(context: Context, enabled: Boolean) {
         ensureInitialized(context)
+        _ambientMotionEnabled.value = enabled
         _appSettings.value = _appSettings.value.copy(ambientMotionEnabled = enabled)
         prefs(context).edit().putBoolean(KEY_AMBIENT_MOTION, enabled).apply()
     }

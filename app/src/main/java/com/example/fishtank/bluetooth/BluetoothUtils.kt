@@ -45,7 +45,36 @@ object BluetoothUtils {
     fun isAudioDevice(context: Context, device: BluetoothDevice): Boolean {
         if (!hasBluetoothConnectPermission(context)) return false
         return try {
-            device.bluetoothClass?.majorDeviceClass == BluetoothClass.Device.Major.AUDIO_VIDEO
+            val major = device.bluetoothClass?.majorDeviceClass
+            if (major == BluetoothClass.Device.Major.AUDIO_VIDEO) return true
+            // Dual-mode / BLE earbuds (e.g., Galaxy Buds, AirPods, LE Audio) may transiently report
+            // UNCATEGORIZED or MISC on ACL_CONNECTED before SDP/profile resolution completes.
+            if (major == BluetoothClass.Device.Major.UNCATEGORIZED || major == BluetoothClass.Device.Major.MISC) {
+                val hasAudioHint = device.uuids?.any { uuid ->
+                    val s = uuid.uuid.toString().lowercase()
+                    s.startsWith("0000110b") || // A2DP Sink
+                        s.startsWith("0000111e") || // HFP
+                        s.startsWith("00001108") || // HSP
+                        s.startsWith("0000184e") || // Audio Stream Control (LE Audio)
+                        s.startsWith("00001850")    // Published Audio Capabilities (LE Audio)
+                } == true
+                if (hasAudioHint) return true
+            }
+            false
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    fun isLikelyAudioOrUnknownDevice(context: Context, device: BluetoothDevice): Boolean {
+        if (!hasBluetoothConnectPermission(context)) return false
+        if (isAudioDevice(context, device)) return true
+        return try {
+            val major = device.bluetoothClass?.majorDeviceClass
+            major == null ||
+                major == BluetoothClass.Device.Major.UNCATEGORIZED ||
+                major == BluetoothClass.Device.Major.MISC
         } catch (_: Exception) {
             false
         }
@@ -92,6 +121,17 @@ object BluetoothUtils {
             leAudioState == BluetoothProfile.STATE_CONNECTED
     }
 
+    fun isAnyAudioProfileActiveOrConnecting(
+        a2dpState: Int,
+        headsetState: Int,
+        leAudioState: Int = BluetoothProfile.STATE_DISCONNECTED
+    ): Boolean {
+        return isAnyAudioProfileConnected(a2dpState, headsetState, leAudioState) ||
+            a2dpState == BluetoothProfile.STATE_CONNECTING ||
+            headsetState == BluetoothProfile.STATE_CONNECTING ||
+            leAudioState == BluetoothProfile.STATE_CONNECTING
+    }
+
     @SuppressLint("MissingPermission")
     fun isAudioBluetoothConnected(context: Context): Boolean {
         if (!hasBluetoothConnectPermission(context)) return false
@@ -107,6 +147,26 @@ object BluetoothUtils {
                 BluetoothProfile.STATE_DISCONNECTED
             }
             isAnyAudioProfileConnected(a2dpState, headsetState, leAudioState)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    fun isAudioBluetoothConnectedOrConnecting(context: Context): Boolean {
+        if (!hasBluetoothConnectPermission(context)) return false
+        return try {
+            val manager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+            val adapter = manager?.adapter
+            if (adapter == null || !adapter.isEnabled) return false
+            val a2dpState = adapter.getProfileConnectionState(BluetoothProfile.A2DP)
+            val headsetState = adapter.getProfileConnectionState(BluetoothProfile.HEADSET)
+            val leAudioState = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                adapter.getProfileConnectionState(BluetoothProfile.LE_AUDIO)
+            } else {
+                BluetoothProfile.STATE_DISCONNECTED
+            }
+            isAnyAudioProfileActiveOrConnecting(a2dpState, headsetState, leAudioState)
         } catch (_: Exception) {
             false
         }

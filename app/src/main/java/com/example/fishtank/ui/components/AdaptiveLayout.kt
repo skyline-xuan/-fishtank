@@ -1,5 +1,6 @@
 package com.example.fishtank.ui.components
 
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -14,6 +15,7 @@ enum class WindowWidthClass {
     EXPANDED
 }
 
+@Immutable
 data class AdaptiveLayoutSpec(
     val widthClass: WindowWidthClass,
     val useSideRail: Boolean,

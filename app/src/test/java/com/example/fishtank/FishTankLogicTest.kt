@@ -153,6 +153,13 @@ class FishTankLogicTest {
         assertTrue(BluetoothUtils.isAnyAudioProfileConnected(on, off, off))
         assertTrue(BluetoothUtils.isAnyAudioProfileConnected(off, on, off))
         assertTrue(BluetoothUtils.isAnyAudioProfileConnected(off, off, on))
+
+        // Handshake grace helper must treat STATE_CONNECTING as active so ACL_CONNECTED never suicides
+        assertFalse(BluetoothUtils.isAnyAudioProfileActiveOrConnecting(off, off, off))
+        assertTrue(BluetoothUtils.isAnyAudioProfileActiveOrConnecting(connecting, off, off))
+        assertTrue(BluetoothUtils.isAnyAudioProfileActiveOrConnecting(off, connecting, off))
+        assertTrue(BluetoothUtils.isAnyAudioProfileActiveOrConnecting(off, off, connecting))
+        assertTrue(BluetoothUtils.isAnyAudioProfileActiveOrConnecting(on, off, off))
     }
 
     @Test

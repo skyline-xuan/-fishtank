@@ -440,7 +440,7 @@ private fun AboutSettingsSection() {
     SettingsGroup(title = "关于") {
         SettingsInfoRow(
             title = "电子鱼缸 (skyline)",
-            value = "v1.0.1"
+            value = "v1.0.2"
         )
         SettingsDivider()
         SettingsInfoRow(

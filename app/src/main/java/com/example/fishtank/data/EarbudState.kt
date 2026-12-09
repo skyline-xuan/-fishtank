@@ -1,5 +1,8 @@
 package com.example.fishtank.data
 
+import androidx.compose.runtime.Immutable
+
+@Immutable
 data class EarbudState(
     val isConnected: Boolean = false,
     val deviceName: String = "",

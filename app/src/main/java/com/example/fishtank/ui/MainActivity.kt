@@ -77,8 +77,8 @@ class MainActivity : ComponentActivity() {
         checkAndRequestPermissions()
 
         setContent {
-            val appSettings by viewModel.appSettings.collectAsStateWithLifecycle()
-            val darkTheme = when (appSettings.themeMode) {
+            val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
+            val darkTheme = when (themeMode) {
                 ThemeMode.SYSTEM -> isSystemInDarkTheme()
                 ThemeMode.LIGHT -> false
                 ThemeMode.DARK -> true
@@ -359,9 +359,9 @@ private fun AmbientBackdropHost(
     pauseAnimation: () -> Boolean,
     modifier: Modifier = Modifier
 ) {
-    val appSettings by viewModel.appSettings.collectAsStateWithLifecycle()
+    val ambientMotionEnabled by viewModel.ambientMotionEnabled.collectAsStateWithLifecycle()
     AquaAmbientBackdrop(
-        animateOrbs = appSettings.ambientMotionEnabled,
+        animateOrbs = ambientMotionEnabled,
         pauseAnimation = pauseAnimation,
         modifier = modifier
     )
